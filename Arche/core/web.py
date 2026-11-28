@@ -49,11 +49,23 @@ def hay_internet(forzar=False):
     return valor
 
 
+try:                                   # ESCUDO: no se pide nada a direcciones internas
+    from core.nucleo import escudo as _escudo
+except Exception:
+    _escudo = None
+
+
+def _abrir(req, timeout):
+    if _escudo is None:
+        return urllib.request.urlopen(req, timeout=timeout)
+    return _escudo.abrir(req, timeout=timeout)
+
+
 def _get(url, timeout=TIMEOUT, datos=None):
     """GET (o POST si hay datos) y devuelve el texto. Unico punto de red."""
     cuerpo = urllib.parse.urlencode(datos).encode("utf-8") if datos else None
     req = urllib.request.Request(url, data=cuerpo, headers={"User-Agent": USER_AGENT, "Accept-Language": "es-419,es;q=0.9"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _abrir(req, timeout) as r:
         crudo = r.read(2_000_000)
         cod = r.headers.get_content_charset() or "utf-8"
     return crudo.decode(cod, errors="replace")

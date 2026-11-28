@@ -317,9 +317,25 @@ def pensar(prompt, sistema="", max_tokens=600, temperatura=0.4, codigo=False, pr
     if not codigo and "JSON" not in prompt and "Markdown" not in prompt:
         sistema = (sistema + "\n" if sistema else "") + _TEXTO_PLANO
     if preferir_nube and nube_lista():
+        # MODO AHORRO (opcional, «modo ahorro encendido»): lo simple lo contesta primero el modelo local
+        if not codigo and config("modo_ahorro"):
+            try:
+                from core.nucleo import complejidad
+                if complejidad.es_simple(prompt):
+                    local = _ollama(prompt, sistema=sistema, temperatura=temperatura, codigo=codigo,
+                                    max_tokens=max_tokens)
+                    if local and local.strip():
+                        return local.strip()
+            except Exception:
+                pass
         try:
             from core.IA import nube
-            texto = nube.responder([{"role": "user", "content": prompt}], sistema=sistema or None,
+            try:                                  # ESCUDO: ni claves ni tokens salen hacia la nube
+                from core.nucleo import escudo
+                enviado, sistema_enviado = escudo.proteger_salida(prompt), escudo.proteger_salida(sistema)
+            except Exception:
+                enviado, sistema_enviado = prompt, sistema
+            texto = nube.responder([{"role": "user", "content": enviado}], sistema=sistema_enviado or None,
                                    max_tokens=max_tokens, temperature=temperatura)
             if texto and texto.strip():
                 return texto.strip()

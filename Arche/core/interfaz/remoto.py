@@ -64,6 +64,22 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import ajustes, datos, en_vivo, entrada
 
+try:                                   # ESCUDO: lo que el celular nunca debe ver (claves, tu carpeta de Arché...)
+    from core.nucleo import escudo as _escudo
+except Exception:                      # sin el escudo todo sigue como antes
+    _escudo = None
+
+
+def _escudo_bloquea(ruta):
+    """True si el escudo dice que el celular no debe ver ni tocar esta ruta (claves, carpeta de Arché)."""
+    if _escudo is None:
+        return False
+    try:
+        return bool(_escudo.ruta_bloqueada(ruta)[0])
+    except Exception:
+        return True                    # ante la duda, no se muestra
+
+
 _servidor = None
 _hilo = None
 _candado = threading.Lock()
@@ -157,6 +173,8 @@ def _raices():
 
 
 def _oculto(nombre, ruta=None):
+    if _escudo_bloquea(ruta or nombre):      # ESCUDO
+        return True
     if nombre.startswith(".") or nombre.startswith("~$") or nombre.lower() in _OCULTOS_WIN:
         return True
     if ruta is not None and sys.platform == "win32":
@@ -187,7 +205,7 @@ def resolver(virtual):
     if any(_oculto(p) for p in partes[1:]) or any(":" in p for p in partes[1:]):
         return None
     ruta = os.path.realpath(os.path.join(base, *partes[1:]))
-    if not _dentro(ruta, base) or not os.path.exists(ruta):
+    if not _dentro(ruta, base) or _escudo_bloquea(ruta) or not os.path.exists(ruta):    # ESCUDO
         return None
     return ruta
 
@@ -226,7 +244,7 @@ def listar(virtual):
                 if _oculto(e.name, e.path):
                     continue
                 real = os.path.realpath(e.path)
-                if not _dentro(real, base):
+                if not _dentro(real, base) or _escudo_bloquea(real):    # ESCUDO
                     continue                               # acceso directo que se sale de tus carpetas
                 i = _info(real, e.name)
                 if i:

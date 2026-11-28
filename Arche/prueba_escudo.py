@@ -11,6 +11,7 @@ Debe terminar diciendo "N/N pruebas pasaron". Si fallan las del celular, la web 
 (las claves de mentira de abajo se arman por partes a propósito: así GitHub no las confunde con claves reales).
 """
 
+import atexit
 import os
 import shutil
 import sys
@@ -24,6 +25,28 @@ from unittest import mock
 AQUI = os.path.dirname(os.path.abspath(__file__))
 os.chdir(AQUI)
 sys.path.insert(0, AQUI)
+
+
+def _temporales_fuera_de_appdata():
+    """En Windows la carpeta Temp vive dentro de AppData, y el escudo (con razón) oculta todo lo que esté
+    bajo una carpeta llamada AppData: las carpetas de mentira de esta prueba quedarían invisibles.
+    Si pasa eso, las carpetas temporales se crean en tu carpeta de usuario y se borran al terminar."""
+    base = tempfile.gettempdir()
+    if not any(p.lower() == "appdata" for p in base.replace("\\", "/").split("/")):
+        return
+    alterna = os.path.join(os.path.expanduser("~"), "arche_pruebas_tmp")
+    os.makedirs(alterna, exist_ok=True)
+    tempfile.tempdir = alterna
+
+    def _limpiar():
+        try:
+            os.rmdir(alterna)                 # solo si quedó vacía
+        except OSError:
+            pass
+    atexit.register(_limpiar)
+
+
+_temporales_fuera_de_appdata()
 
 _TMP = tempfile.mkdtemp(prefix="arche_prueba_escudo_")
 import core.rutas  # noqa: E402

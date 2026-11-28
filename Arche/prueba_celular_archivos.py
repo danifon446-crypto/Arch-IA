@@ -18,6 +18,7 @@ Documentos y Descargas, levanta el servidor en 127.0.0.1 y revisa que:
 Correr:  python prueba_celular_archivos.py
 """
 
+import atexit
 import json
 import os
 import shutil
@@ -31,6 +32,28 @@ from unittest import mock
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
+
+
+def _temporales_fuera_de_appdata():
+    """En Windows la carpeta Temp vive dentro de AppData, y el escudo (con razón) oculta todo lo que esté
+    bajo una carpeta llamada AppData: las carpetas de mentira de esta prueba quedarían invisibles.
+    Si pasa eso, las carpetas temporales se crean en tu carpeta de usuario y se borran al terminar."""
+    base = tempfile.gettempdir()
+    if not any(p.lower() == "appdata" for p in base.replace("\\", "/").split("/")):
+        return
+    alterna = os.path.join(os.path.expanduser("~"), "arche_pruebas_tmp")
+    os.makedirs(alterna, exist_ok=True)
+    tempfile.tempdir = alterna
+
+    def _limpiar():
+        try:
+            os.rmdir(alterna)                 # solo si quedó vacía
+        except OSError:
+            pass
+    atexit.register(_limpiar)
+
+
+_temporales_fuera_de_appdata()
 
 from core.interfaz import ajustes, datos, en_vivo, entrada, remoto  # noqa: E402
 

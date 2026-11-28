@@ -20,6 +20,8 @@ Todo lo nuevo de Arché en un solo lugar. main.py solo llama a cuatro cosas:
   fracasos_semilla.py la biblioteca base de fracasos
   ritmo.py            aprende a qué hora empiezas y terminas tu día
   guardian.py         vigila impostores, programas raros, arranque automático, mineros
+  escudo.py           claves que el celular no ve, direcciones internas bloqueadas, secretos fuera de la nube
+  complejidad.py      mide qué tan difícil es un pedido; modo ahorro de la nube
   limpieza.py         resuelve sola lo que encuentra la autorevisión (código muerto, duplicadas)
   resolver.py         resuelve al vuelo lo que no sabe hacer (un programa corto) y lo vuelve habilidad
   voz_viva.py         conversación seguida, interrupciones, reconocer tu voz
@@ -38,6 +40,7 @@ _iniciado = {"listo": False}
 # Orden en que cada parte revisa una frase. Las frases son específicas, así que no se pisan
 # con los comandos que Arché ya tenía.
 _PARTES = ("analista", "depredador", "equipo", "imaginacion", "cronista", "guardian", "limpieza", "voz_viva", "avatar",
+           "escudo", "complejidad",
            "resolver")       # el resolvedor va de último: solo toma lo que nadie más reconoce como suyo
 
 AYUDA = """Lo nuevo de Arché (Núcleo):
@@ -66,6 +69,9 @@ LIMPIEZA DE SU CÓDIGO
 GUARDIÁN DEL PC
   estado del guardián · escanea mi pc · alertas del guardián · confía en <programa>
   termina el proceso N · guardián apagado / encendido
+ESCUDO Y AHORRO
+  estado del escudo · revisa la dirección <url>
+  modo ahorro encendido / apagado · mide la complejidad de: <texto>
 CONVERSACIÓN VIVA
   conversación viva encendida / apagada · aprende mi voz · solo obedece mi voz
   obedece a todos · sensibilidad de interrupción alta/media/baja
