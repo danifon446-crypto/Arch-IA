@@ -1,6 +1,6 @@
 # Arché
 
-Asistente personal en Python que entiende órdenes en español, controla el PC, aprende de lo que le enseñas y trabaja con modelos locales (Ollama) y en la nube (Groq). Está en desarrollo continuo.
+Asistente personal. Está en desarrollo continuo.
 
 ## Qué incluye
 
