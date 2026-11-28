@@ -1,0 +1,24 @@
+ESCUDO + MODO AHORRO + DEPREDADOR MEJORADO  (ideas de OpenJarvis, reescritas para Arche)
+
+1. Descomprime el zip ENCIMA de tu carpeta Arch-IA (la que tiene la carpeta Arche). Acepta reemplazar.
+   Nuevos: core/nucleo/escudo.py, complejidad.py, fuentes.py, aplicar_parche_escudo.py, prueba_escudo.py, prueba_depredador.py
+   Reemplaza: core/nucleo/depredador.py, cuarentena.py, resolver.py y prueba_nucleo.py
+2. Engancha lo nuevo en lo que ya tenias (cambia solo 4 archivos, deja copia "_antes_escudo"):
+       cd Arche
+       python aplicar_parche_escudo.py
+3. Prueba (cada una debe terminar en "N/N pruebas pasaron"):
+       python prueba_escudo.py
+       python prueba_depredador.py
+       python prueba_nucleo.py
+       python prueba_celular_archivos.py        (debe seguir en TODO OK)
+4. Cambiaron archivos del nucleo: python seguridad.py sellar     y reinicia Arche.
+
+QUE CAMBIA
+- CELULAR: ya no ve claves (.pem, .kdbx, id_rsa, credentials...) ni TODA tu carpeta de Arche (config.json con el PIN,
+  Database/, llaves). Antes, si Arche estaba dentro de Descargas, el celular podia verla.
+- WEB: Arche no pide paginas a direcciones internas (tu red, 127.0.0.1, metadatos de la nube) y revisa cada redireccion.
+- NUBE: antes de mandar un texto a la nube se quitan claves y tokens (Groq, GitHub, GitLab, AWS, Google, Telegram...).
+- MODO AHORRO (APAGADO por defecto): "modo ahorro encendido" -> lo simple lo contesta el modelo local y la nube se guarda
+  para lo dificil. "mide la complejidad de: <texto>" te muestra como lo puntua.
+- DEPREDADOR: GitHub + GitLab + Codeberg, cuarentena que distingue programas de seguridad de ladrones, escudo en descargas.
+Comandos: estado del escudo | revisa la direccion <url> | modo ahorro encendido/apagado | fuentes | depredador sin gitlab

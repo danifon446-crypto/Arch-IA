@@ -28,7 +28,7 @@ import core.rutas  # noqa: E402
 core.rutas.DATABASE = _TMP
 
 from core import evolucion as evo  # noqa: E402
-from core.nucleo import comun, cuarentena, depredador, fuentes  # noqa: E402
+from core.nucleo import comun, cuarentena, depredador, escudo, fuentes  # noqa: E402
 
 PRUEBAS = []
 
@@ -224,7 +224,7 @@ def solo_se_baja_de_plataformas_de_confianza_y_sin_tokens():
     import urllib.request
     p = Parche()
     try:
-        p.poner(urllib.request, "urlopen", lambda req, timeout=0: (vistos.append(req), _Resp())[1])
+        p.poner(escudo, "abrir", lambda req, timeout=10, resolver=None: (vistos.append(req), _Resp())[1])
         for k in ("github_token", "gitlab_token", "codeberg_token"):
             comun.fijar_config(k, "T-" + k)
         depredador._get("https://api.github.com/search/repositories?q=x")

@@ -49,13 +49,7 @@ def ruta(*partes):
     return r
 
 
-def cargar(ruta_archivo, defecto):
-    try:
-        with open(ruta_archivo, "r", encoding="utf-8") as f:
-            datos = json.load(f)
-        return datos if isinstance(datos, type(defecto)) else defecto
-    except (OSError, ValueError):
-        return defecto
+from core.nucleo.comun import cargar  # era una copia idéntica: se usa la de core/nucleo/comun.py
 
 
 def guardar(ruta_archivo, datos):
@@ -82,22 +76,7 @@ def anotar(ruta_archivo, registro, maximo_bytes=2_000_000):
             pass
 
 
-def leer_bitacora(ruta_archivo, desde=None):
-    """Lista de registros (dict). desde: 'YYYY-MM-DD' -> solo de ese día en adelante."""
-    salida = []
-    try:
-        with open(ruta_archivo, "r", encoding="utf-8") as f:
-            for linea in f:
-                try:
-                    r = json.loads(linea)
-                except ValueError:
-                    continue
-                if desde and str(r.get("cuando", ""))[:10] < desde:
-                    continue
-                salida.append(r)
-    except OSError:
-        pass
-    return salida
+from core.nucleo.comun import leer_bitacora  # era una copia idéntica: se usa la de core/nucleo/comun.py
 
 
 def config(clave):
@@ -127,11 +106,7 @@ def hoy():
     return datetime.now().strftime("%Y-%m-%d")
 
 
-def norm(texto):
-    t = unicodedata.normalize("NFD", str(texto or "").lower())
-    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
-    t = re.sub(r"[¿?¡!,;:\"“”«»()]", " ", t)
-    return " ".join(t.split()).strip(" .")
+from core.nucleo.comun import norm  # era una copia idéntica: se usa la de core/nucleo/comun.py
 
 
 _VACIAS = set("de la el los las un una unos unas y o a en con por para que se su sus al del es lo como mas "
@@ -150,16 +125,7 @@ def parecido(a, b):
     return len(pa & pb) / len(pa | pb)
 
 
-def nombre_usuario():
-    """Como te llama Arché (lo que está en su configuración; si no hay, Daniel)."""
-    try:
-        from core import configuracion
-        n = (configuracion.obtener("nombre_usuario") or "").strip()
-        if n and n.lower() != "usuario":
-            return n
-    except Exception:
-        pass
-    return "Daniel"
+from core.nucleo.comun import nombre_usuario  # era una copia idéntica: se usa la de core/nucleo/comun.py
 
 
 def es_windows():
@@ -173,22 +139,7 @@ def en_horas_de_silencio(momento=None):
     return (h >= desde or h < hasta) if desde > hasta else (desde <= h < hasta)
 
 
-def json_de(texto):
-    """Saca el primer JSON (objeto o lista) de lo que conteste un modelo."""
-    if not texto:
-        return None
-    texto = re.sub(r"```(?:json)?", "", texto)
-    candidatos = []
-    for abre, cierra in (("[", "]"), ("{", "}")):
-        i, j = texto.find(abre), texto.rfind(cierra)
-        if i != -1 and j > i:
-            candidatos.append((i, texto[i:j + 1]))
-    for _, trozo in sorted(candidatos):
-        try:
-            return json.loads(trozo)
-        except ValueError:
-            continue
-    return None
+from core.nucleo.comun import json_de  # era una copia idéntica: se usa la de core/nucleo/comun.py
 
 
 # ------------------------------------------------------------------

@@ -42,7 +42,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
-from core.nucleo import comun, cuarentena, fuentes
+from core.nucleo import comun, cuarentena, escudo, fuentes
 
 ARCH = comun.ruta("depredador.json")
 CARPETA_CUARENTENA = comun.ruta("cuarentena", ".")
@@ -151,7 +151,7 @@ def _get(url, binario=False, timeout=25, maximo=20_000_000):
         elif host == "codeberg.org" and comun.config("codeberg_token"):
             encabezados["Authorization"] = f"token {comun.config('codeberg_token')}"
     req = urllib.request.Request(url, headers=encabezados)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with escudo.abrir(req, timeout=timeout) as r:        # revisa la dirección y cada redirección (sin tokens a otro sitio)
         datos = r.read(maximo + 1)
     if len(datos) > maximo:
         raise ValueError("la descarga es demasiado grande")
