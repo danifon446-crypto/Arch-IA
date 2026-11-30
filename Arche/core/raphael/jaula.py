@@ -139,29 +139,10 @@ def _escanear_python(texto, rel):
     return hallazgos
 
 
-def _escanear_setup(texto, rel):
-    hallazgos = []
-    base = os.path.basename(rel).lower()
-    if base == "setup.py" and re.search(r"cmdclass\s*=", texto):
-        hallazgos.append((5, rel, "el instalador ejecuta código propio al instalar (cmdclass)"))
-    if base.endswith(".pth") and re.search(r"(?m)^\s*import\s", texto):
-        hallazgos.append((8, rel, "archivo .pth que ejecuta código al abrir Python"))
-    return hallazgos
+from core.nucleo.cuarentena import _escanear_setup  # era una copia idéntica: se usa la de core/nucleo/cuarentena.py
 
 
-def _defender(carpeta):
-    """True = Defender encontró algo, False = limpio, None = no se pudo usar."""
-    if os.name != "nt":
-        return None
-    exe = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Windows Defender", "MpCmdRun.exe")
-    if not os.path.exists(exe):
-        return None
-    try:
-        r = subprocess.run([exe, "-Scan", "-ScanType", "3", "-File", carpeta, "-DisableRemediation"],
-                           capture_output=True, text=True, timeout=300)
-        return r.returncode == 2
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+from core.nucleo.cuarentena import _defender  # era una copia idéntica: se usa la de core/nucleo/cuarentena.py
 
 
 def escanear(carpeta, usar_defender=True):

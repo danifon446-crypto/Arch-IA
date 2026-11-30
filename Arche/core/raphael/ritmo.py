@@ -61,15 +61,10 @@ def _guardar(e):
     comun.guardar(ARCH, e)
 
 
-def _dia_logico(momento):
-    """Lo que haces a las 2 a.m. cuenta como parte del día anterior."""
-    return (momento - timedelta(hours=4)).strftime("%Y-%m-%d")
+from core.nucleo.ritmo import _dia_logico  # era una copia idéntica: se usa la de core/nucleo/ritmo.py
 
 
-def _minutos_del_dia(momento):
-    """Minutos desde medianoche; lo de madrugada (antes de las 4) cuenta como 24h+."""
-    m = momento.hour * 60 + momento.minute
-    return m + 24 * 60 if momento.hour < 4 else m
+from core.nucleo.ritmo import _minutos_del_dia  # era una copia idéntica: se usa la de core/nucleo/ritmo.py
 
 
 def anotar_actividad(momento=None):
