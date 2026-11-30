@@ -92,14 +92,7 @@ def descomprimir_seguro(datos_zip, destino):
     return extraidos
 
 
-def _nombre_llamada(nodo):
-    f = nodo.func
-    if isinstance(f, ast.Name):
-        return f.id, ""
-    if isinstance(f, ast.Attribute):
-        base = f.value.id if isinstance(f.value, ast.Name) else ""
-        return f.attr, base
-    return "", ""
+from core.nucleo.cuarentena import _nombre_llamada  # era una copia idéntica: se usa la de core/nucleo/cuarentena.py
 
 
 def _escanear_python(texto, rel):

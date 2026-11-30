@@ -70,3 +70,6 @@ Arche/core/interfaz/certificado_celular/
 
 # Parches temporales que se descargan para aplicar
 *.patch
+
+# Respaldos que deja aplicar_parche_escudo.py
+*_antes_escudo.py

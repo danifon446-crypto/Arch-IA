@@ -212,21 +212,10 @@ def msg(texto):
 # Pensar: nube si está, si no Ollama
 # ------------------------------------------------------------------
 
-def _ollama(prompt, sistema="", temperatura=0.5, codigo=False, max_tokens=600):
-    try:
-        from core import evolucion
-        return evolucion._llm(prompt, sistema=sistema, temperatura=temperatura, codigo=codigo,
-                              max_tokens=max_tokens) or ""
-    except Exception:
-        return ""
+from core.nucleo.comun import _ollama  # era una copia idéntica: se usa la de core/nucleo/comun.py
 
 
-def nube_lista():
-    try:
-        from core.IA import nube
-        return nube.disponible()
-    except Exception:
-        return False
+from core.nucleo.comun import nube_lista  # era una copia idéntica: se usa la de core/nucleo/comun.py
 
 
 def pensar(prompt, sistema="", max_tokens=600, temperatura=0.4, codigo=False, preferir_nube=True):

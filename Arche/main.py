@@ -15,6 +15,9 @@ from core.memoria import *
 from core.notas import *
 from core.recordatorio import *
 from core.conversacion import responder as responder_conversacion, saludar, presentarse
+
+from core.canal import comandos
+
 from core.tiempo import decir_hora, decir_fecha
 from core.ayuda import ayuda
 from core.archivos import *
@@ -429,6 +432,13 @@ while True:
     comando = comando_original.lower()
 
     if not comando:
+        continue
+
+    # CANAL (core/canal): órdenes que llegan por el canal. Si la frase no es
+    # suya, manejar() devuelve None y todo sigue como siempre.
+    resp = comandos.manejar(comando_original, avisar=lambda m: print(f"Arché: {m}"))
+    if resp is not None:
+        print(f"Arché: {resp}")   # era una orden del canal
         continue
 
     # NÚCLEO (core/nucleo): anota la hora (aprende tu ritmo) y atiende sus órdenes:
