@@ -3,11 +3,11 @@ import json
 import random
 import re
 
-from . import config, groq
+from . import aperturas, config, groq
 from .util import contar_palabras
 
-TIPOS_GANCHO = ["pregunta incómoda", "cifra que sorprende", "error común", "consecuencia concreta",
-                "mito contra realidad"]
+TIPOS_GANCHO = aperturas.CLAVES
+EVITAR_INICIOS = []                 # palabras de arranque de los últimos videos (las pone borrador antes de generar)
 ANGULOS = [
     "el error que casi todos cometen",
     "cuánto te cuesta no saberlo (en tiempo, dinero o riesgo)",
@@ -18,21 +18,25 @@ ANGULOS = [
 ]
 
 
+APERTURAS_TXT = (
+    "TRES APERTURAS (el inicio decide si se quedan): en \"aperturas\" escribe 3 primeras frases (máx. 10 palabras cada una) de 3 FORMAS DISTINTAS del catálogo "
+    "(%(catalogo)s). Elige con esta rúbrica por escrito: (1) específica, no genérica; (2) se cumple con lo que dicen las fuentes; (3) provoca UNA reacción "
+    "(identificación, contradicción, curiosidad); (4) no suena como los inicios recientes. \"elegida\" = índice (0 a 2) de la que cumpla la FORMA DE ABRIR "
+    "obligatoria. El gancho EMPIEZA con la frase elegida palabra por palabra. Nada de clickbait ni miedo inventado: lo prometido se cumple en el video.\n\n")
 ALERTA_TXT = 'ALERTA DE APERTURA (sustituye al título: es lo primero que se ve y se oye)\n- "alerta": {"nivel":"cuidado" si el tema es un riesgo real (estafas, cobros, datos, salud) o "atencion" si es un error o mito común; "titulo": una sola palabra de alerta («¡CUIDADO!», «¡ATENCIÓN!», «¡OJO!»); "frase": máximo 7 palabras con el riesgo concreto, p. ej. «podrías estar expuesto a estafas»}.\n- La PRIMERA frase hablada del gancho dice lo mismo que la alerta, con voz natural (máx. 10 palabras). La SEGUNDA es la promesa: cómo comprobarlo («Compruébalo en 30 segundos: te muestro cómo.»). Solo alertas de un riesgo que las fuentes respaldan: nada de miedo inventado ni urgencias falsas.\n\n'
-QUIZ_TXT = 'QUIZ A MEDIA EXPLICACIÓN (la gente se queda para ver si acertó)\n- "quiz": una pregunta con 3 opciones (A a C) sobre lo que se explica, que se responde SOLO con lo que dicen las fuentes. "pregunta": máx. 12 palabras. "opciones": 3 textos de máx. 4 palabras, creíbles, sin «todas las anteriores». "correcta": posición de la buena (0 a 2; varía, no siempre la misma). "explica": máx. 22 palabras con la respuesta y el porqué (cifras solo de las fuentes); esa idea va también en "afirmaciones".\n- El quiz se dice ENTRE el gancho y el dato: no repitas la pregunta en el gancho ni en el dato, y el dato continúa donde la respuesta lo dejó, sin repetirla.\n- Con quiz, gancho + dato + úsalo suman 80 a 105 palabras (dato 32 a 56; úsalo 22 a 34).\n\n'
+QUIZ_TXT = 'QUIZ A MEDIA EXPLICACIÓN (la gente se queda para ver si acertó)\n- "quiz": una pregunta con 3 opciones (A a C) sobre lo que se explica, que se responde SOLO con lo que dicen las fuentes. "pregunta": máx. 12 palabras. "opciones": 3 textos de máx. 4 palabras, creíbles, sin «todas las anteriores». "correcta": posición de la buena (0 a 2; varía, no siempre la misma). "explica": máx. 22 palabras con la respuesta y el porqué (cifras solo de las fuentes); esa idea va también en "afirmaciones".\n- El quiz se dice ENTRE el gancho y el dato: no repitas la pregunta en el gancho ni en el dato, y el dato continúa donde la respuesta lo dejó, sin repetirla.\n- El quiz NO recorta el dato: el dato conserva toda su información (48 a 74 palabras) y el úsalo 24 a 38. Con quiz, el video es más largo y está bien.\n\n'
 
 
 class FuentesInsuficientes(Exception):
     pass
 
 
-def elegir_variacion(hist, semilla=None):
-    """Elige un tipo de gancho y una familia de ángulo que no se hayan usado hace poco."""
+def elegir_variacion(hist, semilla=None, es_objeto=False):
+    """Elige la forma de abrir (catálogo de aperturas.py, sin repetir las últimas 3) y una familia de ángulo nueva."""
     rnd = random.Random(semilla)
     v = hist.get("videos", [])
-    tipos_rec = [x.get("tipo_gancho") for x in v][-2:]
     angs_rec = [x.get("angulo_familia") for x in v][-config.HISTORIAL_ANGULOS:]
-    tipo = rnd.choice([t for t in TIPOS_GANCHO if t not in tipos_rec] or TIPOS_GANCHO)
+    tipo = aperturas.elegir(hist, semilla, es_objeto)
     fam = rnd.choice([a for a in ANGULOS if a not in angs_rec] or ANGULOS)
     return tipo, fam
 
@@ -60,7 +64,7 @@ FÓRMULA DEL GANCHO (las 2 primeras frases deciden si se quedan o se van)
 - Frase 2 = la promesa (bucle abierto), concreta y con plazo: «Y al final te muestro la señal que casi nadie revisa.» / «En 40 segundos sabrás cuál es.»
 - Evita gancho de «hoy hablaremos de…», preguntas que se contestan con sí/no sin tensión, y exageraciones que la fuente no sostiene.
 
-%(alerta)s%(quiz)sREGLAS DE ESTILO
+%(alerta)s%(quiz)s%(aperturas3)sREGLAS DE ESTILO
 - Texto para ser DICHO en voz alta: frases cortas (máximo 18 palabras), palabras de todos los días, cifras como se dicen («ocho horas», «cuatro por mil»).
 - TONO DE QUIEN EXPLICA CON GANAS: como un amigo que sabe del tema y quiere que lo entiendas YA. Ritmo ágil, directo, con energía; habla de «tú», usa preguntas retóricas y contrastes. Nada de tono de noticiero ni de lectura.
 - El texto hablado COMPLETO (gancho + dato + úsalo) debe sumar entre 92 y 125 palabras (sin quiz).
@@ -86,6 +90,7 @@ FÓRMULA DEL GANCHO (las 2 primeras frases deciden si se quedan o se van)
     · "linea_tiempo": una secuencia de hechos con fecha (historia, procesos con etapas, plazos). "items": 3 a 5 de {"fecha":"año o fecha corta","texto":"máx. 8 palabras"}. Fechas y hechos SOLO de las fuentes.
     · "mapa": dónde ocurre algo. "region": europa|mundo|america_latina|america_norte|asia|africa|oriente_medio|oceania (o vacío para ajustarse a los países). "items": de 1 a 6 {"pais":"nombre en español","grupo":0-3,"texto":"etiqueta corta"}; "leyenda": nombres de los grupos; "flechas" opcional: [{"de":"país","a":"país"}]. El mapa usa fronteras ACTUALES: en temas históricos úsalo solo si los países de entonces coinciden con los de hoy, y si no, prefiere «linea_tiempo».
     · "ejemplo": una persona normal viviendo el caso, para que cualquiera lo entienda. Campos: "personaje" (nombre de pila), "reaccion" (duda|alerta|ok), "icono" (el objeto que tiene en la mano), "texto" (lo que recibe, lee o dice, máx. 14 palabras), "titulo" (qué demuestra el ejemplo, máx. 8 palabras).
+    · "ilustracion": DIBUJO DE UN OBJETO con sus partes rotuladas (un multímetro, un router, una tarjeta, una pila, un celular, una laptop, un termómetro…). "objeto": el nombre del objeto en singular y en español (p. ej. «multímetro»). "etiquetas": de 3 a 5 partes que luego explicas (p. ej. «Pantalla», «Selector», «Punta roja»). "vista": "exterior" (por defecto) o "interior" (vista de corte: por dentro). El sistema dibuja el objeto. El texto hablado del dato NOMBRA esas partes, en ese orden y con la misma palabra clave («la pantalla…», «el selector…», «la punta roja…»): la parte se ilumina justo cuando se dice. Si el tema es un objeto, usa DOS escenas seguidas del mismo objeto: primero exterior y luego interior. REGLA: si el tema trata de un OBJETO o APARATO, la primera escena del dato es siempre su «ilustracion», y las siguientes muestran cómo se usa en «vineta» o «ejemplo». No uses «ilustracion» para ideas abstractas.
     · "vineta": una mini historia de 2 o 3 cuadros con la MISMA persona (qué le llega → qué hace → qué le pasa o qué gana). Campos: "personaje" (nombre de pila), "titulo" (opcional, máx. 5 palabras, p. ej. «Imagina a Ana»), "items": 2 a 3 de {"icono":"objeto del cuadro","texto":"qué ocurre, máx. 9 palabras","reaccion":"alerta|duda|ok"}. Es la escena más clara para quien no sabe nada del tema: úsala al menos una vez.
     · "comparar": desmentir un mito. "items": [lo que se cree, lo que dice la fuente] (máx. 10 palabras cada uno).
 %(foto)s  Iconos disponibles (usa SOLO estos nombres): %(iconos)s.
@@ -94,11 +99,12 @@ FÓRMULA DEL GANCHO (las 2 primeras frases deciden si se quedan o se van)
 
 Responde SOLO con JSON de esta forma:
 {"titulo":"nombre interno corto","angulo":"el ángulo concreto de ESTE video, una frase",
- "gancho":"...","dato":"...","usalo":"...",
+ "gancho":"...","dato":"...","usalo":"...",%(json_aper)s
  "pantalla":{"gancho":"...","dato":"...","usalo":"..."},%(json_extra)s
  "escenas":[{"sec":"gancho","ancla":"","tipo":"icono","icono":"telefono","titulo":"...","efecto":"ondas"},{"sec":"dato","ancla":"dos palabras","tipo":"cifra","titulo":"...","detalle":"..."}],
  "fuente_corta":"nombre breve de la fuente principal, p. ej. OMS",
  "afirmaciones":[{"texto":"...","fuente":0,"cita":"..."}],
+ "resumen":"una oración cotidiana de máx. 18 palabras que resume todo el video",
  "alcance":"Colombia|Global|...","aviso":"",
  "titulo_publicacion":"máximo 70 caracteres","descripcion":"2 frases","hashtags":["#...","#..."]}"""
 
@@ -112,7 +118,7 @@ from . import fuentes as _fuentes  # noqa: E402
 
 def _prompt_usuario(tema, categoria, alcance, fuentes, tipo, familia, toque, correcciones, chars=3000):
     partes = ["TEMA: %s" % tema, "CATEGORÍA: %s · ALCANCE: %s" % (categoria, alcance),
-              "TIPO DE GANCHO a usar: %s" % tipo,
+              aperturas.bloque_prompt(tipo, EVITAR_INICIOS).rstrip(),
               "FAMILIA DE ÁNGULO: %s (conviértela en un ángulo concreto y propio para este tema)" % familia]
     if toque:
         partes.append("OBSERVACIÓN DEL AUTOR (incorpórala tal cual, sin inventar hechos nuevos a partir de ella): %s" % toque)
@@ -123,7 +129,20 @@ def _prompt_usuario(tema, categoria, alcance, fuentes, tipo, familia, toque, cor
     return "\n\n".join(partes)
 
 
-def validar(g, palabras_cierre=18):
+def _limpiar_aperturas(g):
+    ap = []
+    for x in (g.get("aperturas") if isinstance(g.get("aperturas"), list) else [])[:3]:
+        if isinstance(x, dict) and str(x.get("frase", "")).strip():
+            ap.append({"forma": x.get("forma") if x.get("forma") in aperturas.FORMAS else "simple", "frase": str(x["frase"])[:120]})
+    g["aperturas"] = ap
+    try:
+        g["elegida"] = min(max(int(g.get("elegida", 0)), 0), max(len(ap) - 1, 0))
+    except (TypeError, ValueError):
+        g["elegida"] = 0
+    g["resumen"] = " ".join(str(g.get("resumen", "")).split())[:140]
+
+
+def validar(g, palabras_cierre=18, tipo=None):
     p = []
     for k in ("gancho", "dato", "usalo"):
         if not str(g.get(k, "")).strip():
@@ -136,9 +155,8 @@ def validar(g, palabras_cierre=18):
     primera = re.split(r"(?<=[.!?…])\s+", g["gancho"].strip())[0]
     if contar_palabras(primera) > 12:
         p.append("la primera frase del gancho tiene %d palabras y debe tener máximo 10: corta y de impacto" % contar_palabras(primera))
-    dmin = 30 if g.get("quiz") else 42
-    if not dmin <= n["dato"] <= 84:
-        p.append("el dato tiene %d palabras y debe tener entre %d y %d" % (n["dato"], 32 if g.get("quiz") else 48, 56 if g.get("quiz") else 74))
+    if not 42 <= n["dato"] <= 84:
+        p.append("el dato tiene %d palabras y debe tener entre 48 y 74" % n["dato"])
     if not 20 <= n["usalo"] <= 46:
         p.append("el «úsalo» tiene %d palabras y debe tener entre 24 y 38" % n["usalo"])
     total = sum(n.values()) + palabras_cierre + palabras_quiz(g)
@@ -152,9 +170,9 @@ def validar(g, palabras_cierre=18):
             p.append("falta el titular de pantalla de «%s»" % k)
         elif contar_palabras(pan[k]) > 9:
             p.append("el titular de pantalla de «%s» es largo (máx. 7 palabras)" % k)
-    if config.ALERTA and not g.get("alerta"):
+    if config.ALERTA and (aperturas.lleva_alerta(tipo) if tipo else True) and not g.get("alerta"):
         p.append("falta la «alerta» de apertura (nivel, titulo y frase de máximo 7 palabras)")
-    if config.QUIZ and not g.get("quiz"):
+    if config.QUIZ and (aperturas.lleva_quiz(tipo) if tipo else True) and not g.get("quiz"):
         p.append("falta el «quiz» (pregunta, 3 opciones distintas de máximo 4 palabras, correcta 0 a 2, explica)")
     if not isinstance(g.get("afirmaciones"), list) or not g.get("afirmaciones"):
         p.append("faltan las afirmaciones con cita")
@@ -230,7 +248,7 @@ def _limpiar_escenas(g):
     from . import iconos, imagenes
     orden = {"gancho": 0, "dato": 1, "usalo": 2}
     tipos = ("icono", "flujo", "hub", "anatomia", "proceso", "cifra", "barras", "lista", "pasos", "comparar", "foto",
-             "maqueta", "linea_tiempo", "mapa", "ejemplo", "vineta")
+             "maqueta", "linea_tiempo", "mapa", "ejemplo", "vineta", "ilustracion")
     buenas = []
     for e in g.get("escenas") if isinstance(g.get("escenas"), list) else []:
         if not isinstance(e, dict) or e.get("sec") not in orden:
@@ -314,6 +332,14 @@ def _limpiar_escenas(g):
             esc["leyenda"] = [str(x)[:20] for x in (e.get("leyenda") if isinstance(e.get("leyenda"), list) else [])[:4]]
             if len(esc["items"]) < 1:
                 tipo = esc["tipo"] = "icono"
+        elif tipo == "ilustracion":
+            esc["objeto"] = " ".join(str(e.get("objeto") or e.get("titulo") or "").split())[:40]
+            esc["etiquetas"] = [str(x)[:30] for x in (e.get("etiquetas") if isinstance(e.get("etiquetas"), list) else [])[:5]
+                                if isinstance(x, (str, int, float))]
+            if isinstance(e.get("dibujo"), dict):
+                esc["dibujo"] = e["dibujo"]
+            if not esc["objeto"]:
+                tipo = esc["tipo"] = "icono"
         elif tipo == "vineta":
             esc["personaje"] = str(e.get("personaje", "Ana"))[:16] or "Ana"
             for it in crudo[:3]:
@@ -352,19 +378,24 @@ def generar(tema, categoria, alcance, fuentes, tipo, familia, toque="", correcci
             '(máx. 4 palabras, por si no hay foto). NUNCA personas ni rostros; en salud, dinero o legales jamás pidas '
             'fotos de personas. Úsala como máximo 2 veces por video.\n') if imagenes.fotos_disponibles() else \
            '  No uses el tipo "foto".\n'
+    alerta_on = bool(config.ALERTA and aperturas.lleva_alerta(tipo))
+    quiz_on = bool(config.QUIZ and aperturas.lleva_quiz(tipo))
     extra = []
-    if config.ALERTA:
+    if alerta_on:
         extra.append('"alerta":{"nivel":"cuidado","titulo":"¡CUIDADO!","frase":"..."}')
-    if config.QUIZ:
+    if quiz_on:
         extra.append('"quiz":{"pregunta":"...","opciones":["...","...","..."],"correcta":0,"explica":"..."}')
+    catalogo = "; ".join("%s = %s" % (k, v[0]) for k, v in aperturas.FORMAS.items())
     sistema = (SISTEMA if fuentes else SISTEMA_SIN_FUENTES) % {
         "serie": config.SERIE, "foto": foto, "iconos": ", ".join(iconos.NOMBRES),
-        "alerta": ALERTA_TXT if config.ALERTA else "", "quiz": QUIZ_TXT if config.QUIZ else "",
+        "alerta": ALERTA_TXT if alerta_on else "", "quiz": QUIZ_TXT if quiz_on else "",
+        "aperturas3": APERTURAS_TXT % {"catalogo": catalogo},
+        "json_aper": '\n "aperturas":[{"forma":"clave","frase":"..."},{"forma":"clave","frase":"..."},{"forma":"clave","frase":"..."}],"elegida":0,',
         "json_extra": ("\n " + ",".join(extra) + ",") if extra else "",
-        "n_gancho": "1" if config.ALERTA else "2",
+        "n_gancho": "1" if alerta_on else "1 a 2",
         "txt_gancho": ("La alerta de apertura ya ocupa la primera frase: la escena del gancho responde a la segunda frase y debe ser GRÁFICA y concreta."
-                       if config.ALERTA else
-                       "La segunda escena del gancho responde a la segunda frase.")}
+                       if alerta_on else
+                       "La primera escena del gancho acompaña la forma de abrir elegida y debe ser GRÁFICA y concreta.")}
     ultimo = None
     tamanos = [2200, 1300, 700]                   # el plan gratis de Groq limita los tokens por minuto: si no cabe, se acorta el texto de las fuentes
     for _ in range(3):
@@ -384,7 +415,12 @@ def generar(tema, categoria, alcance, fuentes, tipo, familia, toque="", correcci
         if g.get("error") == "fuentes_insuficientes":
             raise FuentesInsuficientes(str(g.get("detalle", "")))
         g = _completar(g, tema, categoria)
-        probs = validar(g, palabras_cierre)
+        if not alerta_on:
+            g.pop("alerta", None)
+        if not quiz_on:
+            g.pop("quiz", None)
+        _limpiar_aperturas(g)
+        probs = validar(g, palabras_cierre, tipo)
         g["tipo_gancho"], g["angulo_familia"] = tipo, familia
         if not probs:
             return g

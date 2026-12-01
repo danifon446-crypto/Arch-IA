@@ -65,6 +65,10 @@ def _parecido(a, b):
     return difflib.SequenceMatcher(None, normalizar(a), normalizar(b)).ratio()
 
 
+def ya_hecho_tema(a, b):
+    return _parecido(a, b) >= 0.72
+
+
 def ya_hecho(tema, h=None):
     h = h or historial()
     return any(_parecido(tema, v.get("tema", "")) >= 0.72 for v in h["videos"])

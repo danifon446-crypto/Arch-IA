@@ -2,13 +2,14 @@
 
   python canal.py diagnostico                    revisa que todo esté instalado
   python canal.py simulacro                      prueba el flujo completo SIN internet (video de mentira)
-  python canal.py voz ["texto"] [--voz NOMBRE] [--ritmo -8] [--todas]   oye la voz REAL (necesita internet); --todas compara 10 voces
+  python canal.py voz ["texto"] [--voz NOMBRE] [--ritmo -8] [--todas] [--comparar]   oye la voz REAL (necesita internet); --todas compara 10 voces
   python canal.py groq                           prueba que la clave de Groq funcione
   python canal.py modelos                        muestra qué modelo de Groq usará Arché
   python canal.py fuentes "tema"                 diagnostica la búsqueda y descarga de fuentes
   python canal.py voces                          lista las voces en español disponibles
   python canal.py temas                          lista de temas
   python canal.py producir "tema" [--fuente URL] [--toque "frase"]
+  python canal.py estudio [--cel]                abre el Estudio local (http://127.0.0.1:8765); --cel lo abre también desde el celular con clave
   python canal.py lista
   python canal.py revisar 3
   python canal.py toque 3 "mi frase"
@@ -59,14 +60,16 @@ def main():
     ap = argparse.ArgumentParser(description="Canal de Arché")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("diagnostico")
-    sub.add_parser("simulacro")
-    p = sub.add_parser("voz"); p.add_argument("texto", nargs="?", default="Hola Daniel. Esta es la voz del canal. Cuarenta y cinco segundos para explicar algo que casi nadie te cuenta bien."); p.add_argument("--voz"); p.add_argument("--ritmo", type=int); p.add_argument("--todas", action="store_true")
+    sp_sim = sub.add_parser("simulacro")
+    sp_sim.add_argument("--tema", default=None, help="multimetro | tarjeta | candado (por defecto: actividad física)")
+    p = sub.add_parser("voz"); p.add_argument("texto", nargs="?", default="Hola Daniel. Esta es la voz del canal. Cuarenta y cinco segundos para explicar algo que casi nadie te cuenta bien."); p.add_argument("--voz"); p.add_argument("--ritmo", type=int); p.add_argument("--todas", action="store_true"); p.add_argument("--comparar", action="store_true")
     sub.add_parser("voces")
     sub.add_parser("modelos")
     p = sub.add_parser("fuentes"); p.add_argument("tema")
     sub.add_parser("groq")
     sub.add_parser("temas")
     sub.add_parser("lista")
+    pe = sub.add_parser("estudio"); pe.add_argument("--cel", action="store_true", help="abrirlo también desde el celular (misma wifi, con clave)")
     p = sub.add_parser("producir"); p.add_argument("tema"); p.add_argument("--fuente"); p.add_argument("--toque", default="")
     p = sub.add_parser("revisar"); p.add_argument("n")
     p = sub.add_parser("toque"); p.add_argument("n"); p.add_argument("frase")
@@ -123,6 +126,12 @@ def main():
         return
     if a.cmd == "voz":
         from core.canal import voz as V
+        if a.comparar:
+            print("Comparando 3 ajustes (necesita internet)…")
+            for nombre, dur, c, tot, may, ruta in V.comparar(a.texto, config.BASE / "prueba_voz" / "comparar", backend="edge"):
+                print("%-38s %5.1fs · %2d silencios · %.1fs de silencio · el mayor %.2fs · %s" % (nombre, dur, c, tot, may, ruta))
+            print("Gana el que tenga menos silencios sin sonar atropellado; ajusta PAUSA_FRASE / PAUSAS en config.py.")
+            return
         candidatas = ["es-CO-GonzaloNeural", "es-MX-JorgeNeural", "es-CO-SalomeNeural", "es-MX-DaliaNeural",
                       "es-ES-ElviraNeural", "es-US-AlonsoNeural", "es-AR-TomasNeural", "es-ES-XimenaNeural",
                       "en-US-AndrewMultilingualNeural", "en-US-BrianMultilingualNeural"]
@@ -144,11 +153,19 @@ def main():
         print("\nAbre los audios y elige. Pon la ganadora en VOZ_EDGE (core/canal/config.py). "
               "Para más lenta o más rápida: --ritmo -10 / --ritmo 0 (por defecto %d)." % config.VOZ_RITMO_BASE)
         return
+    if a.cmd == "estudio":
+        from core.canal import estudio
+        return estudio.servir(abrir=not a.cel, red=a.cel)
     if a.cmd == "simulacro":
         from core.canal import simulacro
-        simulacro.activar()
+        from core.canal.simulacro_temas import TEMAS
+        simulacro.activar(clave=a.tema)
         print("SIMULACRO: fuente, guion y voz inventados. La voz de este video NO es la real (es un zumbido de prueba); solo prueba el montaje.")
-        e = borrador.producir("Simulacro: actividad física semanal", "salud", "Global", progreso=print)
+        if a.tema:
+            tt, cc, _g, _x = TEMAS[a.tema]
+            e = borrador.producir("Simulacro: " + tt, cc, "Global", progreso=print)
+        else:
+            e = borrador.producir("Simulacro: actividad física semanal", "salud", "Global", progreso=print)
         print("\nListo:", config.VIDEOS / e["id"])
         return
     if a.cmd == "producir":

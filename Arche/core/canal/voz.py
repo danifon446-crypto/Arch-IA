@@ -300,15 +300,16 @@ def _agrupar(frases, primera_aparte=False, tope=22):
     return salida
 
 
-def sintetizar(secciones, carpeta, backend=None, ritmo=None):
+def sintetizar(secciones, carpeta, backend=None, ritmo=None, inicio=None):
     """secciones: dict ordenado {'gancho': texto, ...}. Cada FRASE se sintetiza aparte y se une con un respiro:
     así la voz respira como una persona y se conocen los tiempos exactos para subtítulos e imágenes."""
     backend = backend or elegir_backend()
     ritmo = config.VOZ_RITMO_BASE if ritmo is None else ritmo
     carpeta = Path(carpeta)
     carpeta.mkdir(parents=True, exist_ok=True)
-    pedazos = [np.zeros(int(config.PAUSA_INICIO * SR), np.float32)]
-    t_actual = config.PAUSA_INICIO
+    p0 = config.PAUSA_INICIO if inicio is None else max(inicio, config.PAUSA_INICIO)      # «imagen sin voz»: silencio inicial a propósito
+    pedazos = [np.zeros(int(p0 * SR), np.float32)]
+    t_actual = p0
     info_secs, palabras, marcas_frases = {}, [], []
     for sec, texto in secciones.items():
         t0 = t_actual
@@ -352,11 +353,11 @@ def sintetizar(secciones, carpeta, backend=None, ritmo=None):
             "palabras": palabras, "frases": marcas_frases, "backend": backend, "ritmo": ritmo}
 
 
-def sintetizar_ajustada(secciones, carpeta, backend=None):
+def sintetizar_ajustada(secciones, carpeta, backend=None, inicio=None):
     """Genera la voz y, si no cae entre 45 y 60 s, ajusta el ritmo (dentro de un margen natural)."""
     base = config.VOZ_RITMO_BASE
     ritmo = base
-    info = sintetizar(secciones, carpeta, backend, ritmo)
+    info = sintetizar(secciones, carpeta, backend, ritmo, inicio)
     for _ in range(2):
         d = info["duracion"]
         if config.DUR_MIN <= d <= config.DUR_MAX:
@@ -366,6 +367,42 @@ def sintetizar_ajustada(secciones, carpeta, backend=None):
         if nuevo == ritmo:
             break
         ritmo = nuevo
-        info = sintetizar(secciones, carpeta, backend, ritmo)
+        info = sintetizar(secciones, carpeta, backend, ritmo, inicio)
     info["en_rango"] = config.DUR_MIN <= info["duracion"] <= config.DUR_MAX
     return info
+
+
+def silencios(wav_ruta, umbral=0.012, minimo=0.12):
+    """Mide los silencios de una voz: (cantidad, segundos totales, el más largo). Sirve para comparar ajustes."""
+    x, sr = leer_wav(wav_ruta)
+    ventana = int(0.02 * sr)
+    n = len(x) // ventana
+    rms = np.sqrt(np.mean(np.asarray(x[:n * ventana], np.float32).reshape(n, ventana) ** 2, axis=1))
+    mudo, cuenta, total, mayor, racha = rms < umbral, 0, 0.0, 0.0, 0
+    for m in list(mudo) + [False]:
+        if m:
+            racha += 1
+        else:
+            d = racha * 0.02
+            if d >= minimo:
+                cuenta, total, mayor = cuenta + 1, total + d, max(mayor, d)
+            racha = 0
+    return cuenta, total, mayor
+
+
+def comparar(texto, carpeta, backend=None):
+    """Genera el mismo texto con 3 ajustes y devuelve las medidas de continuidad (menos silencios = más fluido)."""
+    base = dict(PAUSA_FRASE=config.PAUSA_FRASE, PAUSAS=dict(config.PAUSAS), VOZ_TANDAS=config.VOZ_TANDAS)
+    ajustes = [("A frase a frase (versión anterior)", 0.20, 0.35, False), ("B tandas + pausas mínimas (actual)", 0.08, 0.12, True),
+               ("C tandas sin pausas", 0.02, 0.04, True)]
+    filas = []
+    try:
+        for nombre, pf, ps, tandas in ajustes:
+            config.PAUSA_FRASE, config.VOZ_TANDAS = pf, tandas
+            config.PAUSAS = {k: ps for k in base["PAUSAS"]}
+            info = sintetizar({"dato": texto}, Path(carpeta) / nombre[0], backend)
+            c, tot, may = silencios(info["audio"])
+            filas.append((nombre, info["duracion"], c, tot, may, info["audio"]))
+    finally:
+        config.PAUSA_FRASE, config.PAUSAS, config.VOZ_TANDAS = base["PAUSA_FRASE"], base["PAUSAS"], base["VOZ_TANDAS"]
+    return filas

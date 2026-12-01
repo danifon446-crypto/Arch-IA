@@ -1,4 +1,5 @@
 """Texto en pantalla y subtítulos (se dibujan con Pillow: no se pasa texto de nadie a FFmpeg)."""
+import math
 import re
 
 from PIL import Image, ImageDraw
@@ -130,10 +131,21 @@ def capa_marca():
     f = fuente(34)
     texto = "  ".join(config.SERIE_PANTALLA)      # letras espaciadas
     w = int(_ancho(texto, f)) + 20
-    img = Image.new("RGBA", (w, 70), (0, 0, 0, 0))
+    img = Image.new("RGBA", (w, 100), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.text((10, 0), texto, font=f, fill=P["apagado"])
-    d.line((w / 2 - 40, 58, w / 2 + 40, 58), fill=P["naranja"], width=4)
+    sub = getattr(config, "MARCA_SUB", "")
+    if sub:
+        g = fuente(25)
+        s2 = " ".join(sub)
+        w2 = _ancho(s2, g)
+        x0 = (w - w2) / 2 + 14
+        d.text((x0, 52), s2, font=g, fill=P["naranja"])
+        cx, cy, r = x0 - 22, 66, 11                  # hexágono de Arché junto a la firma
+        pts = [(cx + r * math.cos(math.radians(30 + 60 * k)), cy + r * math.sin(math.radians(30 + 60 * k))) for k in range(6)]
+        d.polygon(pts, outline=P["naranja"], fill=P["rojo"])
+    else:
+        d.line((w / 2 - 40, 58, w / 2 + 40, 58), fill=P["naranja"], width=4)
     return img
 
 
@@ -147,6 +159,19 @@ def capa_nota(texto, tam=36):
         s = " ".join(linea)
         d.text(((img.width - _ancho(s, f)) / 2, 4 + n * alto), s, font=f, fill=P["apagado"], stroke_width=4,
                stroke_fill=(0, 0, 0))
+    return img
+
+
+def capa_aviso(texto):
+    """Etiqueta compacta con ícono «i» (discreta): paleta del canal, texto pequeño pero legible."""
+    f = fuente(27)
+    w = int(_ancho(texto, f)) + 82
+    img = Image.new("RGBA", (w, 56), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((1, 1, w - 2, 54), radius=27, fill=(30, 26, 25, 235), outline=P["naranja"], width=2)
+    d.ellipse((12, 12, 42, 42), outline=P["naranja"], width=3)
+    d.text((27, 27), "i", font=fuente(24), fill=P["naranja"], anchor="mm")
+    d.text((54, 28), texto, font=f, fill=P["texto"], anchor="lm")
     return img
 
 

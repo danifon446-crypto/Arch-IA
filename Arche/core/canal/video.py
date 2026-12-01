@@ -16,8 +16,8 @@ from .util import abrir_proceso, ffmpeg_ruta, normalizar
 W, H, FPS = config.W, config.H, config.FPS
 ORDEN = ["gancho", "quiz", "dato", "usalo", "cierre"]
 ORBE_TAM, ORBE_Y = config.ORBE_TAM, config.ORBE_Y
-TRANSICION = 0.30        # segundos de fundido entre escenas
-MIN_ESCENA = 1.4
+TRANSICION = 0.26        # segundos de fundido entre escenas
+MIN_ESCENA = 2.0
 MICRO = 1.8              # cada cuántos segundos la cámara da un golpe de zoom dentro de una escena larga
 Y_MARCA, Y_CHIP, Y_SUBS, Y_NOTA = 165, 232, 1395, 1790
 
@@ -75,8 +75,31 @@ def planificar_escenas(lista, info):
             esc = dict(e, t0=starts[i], t1=starts[i + 1] if i + 1 < n else b)
             if e.get("tipo") == "pregunta":
                 esc["marcas"] = _marcas_pregunta(e, info, sec, esc["t0"])
+            elif e.get("tipo") == "ilustracion":
+                esc["marcas_et"] = _marcas_etiquetas(e, sp, esc["t0"])
             plan.append(esc)
     return plan
+
+
+_VACIAS = {"de", "del", "la", "el", "los", "las", "con", "que", "una", "uno", "por", "para"}
+
+
+def _marcas_etiquetas(e, palabras, t0):
+    """Cuándo dice la voz el nombre de cada parte rotulada (relativo a la escena); None si no la nombra."""
+    ets = ((e.get("dibujo") or {}).get("etiquetas") or [])[:5]
+    toks = [normalizar(p["w"]) for p in palabras]
+    res, pos = [], 0
+    for et in ets:
+        claves = [normalizar(w) for w in re.split(r"[\s()/+\-−]+", et.get("texto", "")) if len(w) >= 4 and normalizar(w) not in _VACIAS]
+        hallado = None
+        for j in range(pos, len(toks)):
+            if palabras[j]["t0"] < t0 - 0.3:
+                continue
+            if any(toks[j].startswith(c[:5]) or c.startswith(toks[j][:5]) and len(toks[j]) >= 5 for c in claves):
+                hallado, pos = j, j + 1
+                break
+        res.append(None if hallado is None else max(0.5, palabras[hallado]["t0"] - t0 - 0.12))
+    return res
 
 
 def _marcas_pregunta(e, info, sec, t0):
@@ -152,7 +175,8 @@ class Montador:
         self.chips = {s: subs.capa_chip(config.ROTULOS[s]) for s in ORDEN if config.ROTULOS.get(s)}
         fuente_txt = ("FUENTE · " + guion["fuente_corta"]) if guion.get("fuente_corta") else ""
         self.nota_dato = subs.capa_nota(fuente_txt) if fuente_txt else None
-        self.nota_aviso = subs.capa_nota(guion["aviso"]) if guion.get("aviso") else None
+        self.nota_aviso = subs.capa_nota(guion["aviso"]) if guion.get("aviso") and config.AVISO_EN_VIDEO else None
+        self.etiqueta_aviso = subs.capa_aviso(guion["aviso_corto"]) if guion.get("aviso_corto") else None
         self.ondas = [self.lim[s][0] for s in self.lim]
         self.plan = planificar_escenas(lista or [], info)
         self._cache = (None, None)
@@ -194,7 +218,8 @@ class Montador:
         if z > 1.001:
             cw, ch = W / z, H / z
             y0 = min(max(900 - ch / 2, 0), H - ch)
-            f = f.resize((W, H), Image.BILINEAR, box=((W - cw) / 2, y0, (W + cw) / 2, y0 + ch))
+            pan = (1 if i % 2 else -1) * (min(tl / dur, 1.0) * 2 - 1) * 0.75 * (W - cw) / 2       # la cámara también se desplaza de lado
+            f = f.resize((W, H), Image.BILINEAR, box=((W - cw) / 2 + pan, y0, (W + cw) / 2 + pan, y0 + ch))
         if i == 0 and tl < 0.14:                         # destello blanco en el primer cuadro: corta el scroll
             f = Image.blend(f, Image.new("RGB", (W, H), (255, 244, 230)), 0.4 * (1 - tl / 0.14))
         return f
@@ -238,13 +263,29 @@ class Montador:
             previo = self._pintar(i - 1, t, nivel)
         f = self._pintar(i, t, nivel)                    # (el foco que queda es el de la escena actual)
         if previo is not None:
-            f = Image.blend(previo, f, max(0.0, (t - self.plan[i]["t0"]) / TRANSICION))
+            u = escenas.suave((t - self.plan[i]["t0"]) / TRANSICION)
+            modo = i % 3                                  # la escena nueva entra empujando: izquierda, derecha o desde abajo
+            lienzo = Image.new("RGB", (W, H))
+            if modo == 2:
+                lienzo.paste(previo, (0, int(-u * H * 0.3)))
+                lienzo.paste(f, (0, int((1 - u) * H)))
+            else:
+                sg = 1 if modo == 0 else -1
+                lienzo.paste(previo, (int(-sg * u * W * 0.35), 0))
+                lienzo.paste(f, (int(sg * (1 - u) * W), 0))
+            f = lienzo
         if self.plan:
             f = self._camara(f, i, t)
         # --- encima de la escena ---
         sec, ini = self.seccion(t)
         k = min(1.0, (t - ini) / 0.25)
         _pegar(f, self.marca, W / 2, Y_MARCA)
+        d = ImageDraw.Draw(f)                             # barra de avance: da una razón para llegar hasta el final
+        bx0, bx1, by = W / 2 - 260, W / 2 + 260, 92
+        d.rounded_rectangle((bx0, by, bx1, by + 8), radius=4, fill=(56, 50, 47))
+        xf = bx0 + (bx1 - bx0) * min(1.0, t / max(self.info["duracion"], 1))
+        d.rounded_rectangle((bx0, by, max(bx0 + 8, xf), by + 8), radius=4, fill=config.PALETA["naranja"])
+        d.ellipse((xf - 9, by - 5, xf + 9, by + 13), fill=(255, 220, 190))
         if sec in self.chips:
             _pegar(f, subs.con_alfa(self.chips[sec], k), W / 2, Y_CHIP)
         self._guia(f, i, t, nivel)
@@ -260,6 +301,8 @@ class Montador:
                 k = 1.0 + 0.16 * (1 - escenas.suave(dt / 0.14))
                 capa = capa.resize((int(capa.width * k), int(capa.height * k)), Image.BILINEAR)
             _pegar(f, capa, W / 2, Y_SUBS + self._cache[1].height / 2)
+        if self.etiqueta_aviso is not None and sec == "cierre":      # aviso de temas sensibles: discreto y solo al final
+            _pegar(f, subs.con_alfa(self.etiqueta_aviso, 0.7 * escenas.suave((t - ini - 0.3) / 0.5)), W / 2, 300)
         nota = self.nota_dato if sec == "dato" else self.nota_aviso if sec in ("usalo", "cierre") else None
         if nota is not None:
             _pegar(f, nota, W / 2, Y_NOTA)

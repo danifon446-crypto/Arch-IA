@@ -69,7 +69,7 @@ GUION = {
     "descripcion": "Simulacro de prueba del sistema.", "hashtags": ["#salud", "#datosutiles"],
 }
 
-estado = {"falsa_primera_vez": False, "llamadas": 0}
+estado = {"falsa_primera_vez": False, "llamadas": 0, "clave": None}
 
 
 def _groq(sistema, usuario):
@@ -82,9 +82,13 @@ def _groq(sistema, usuario):
     if "propones temas" in sistema.lower():
         return {"temas": [{"tema": "Cómo funciona la garantía extendida de un celular", "categoria": "legal",
                            "alcance": "Global"}]}
-    g = dict(GUION)
-    g["pantalla"] = dict(GUION["pantalla"])
-    g["afirmaciones"] = [dict(a) for a in GUION["afirmaciones"]]
+    base = GUION
+    if estado.get("clave"):
+        from .simulacro_temas import TEMAS
+        base = TEMAS[estado["clave"]][2]
+    g = dict(base)
+    g["pantalla"] = dict(base["pantalla"])
+    g["afirmaciones"] = [dict(a) for a in base["afirmaciones"]]
     if estado["falsa_primera_vez"] and "CORRIGE ESTO" not in usuario:
         g["dato"] = g["dato"].replace("trescientos", "cuatrocientos")
         g["afirmaciones"][0]["texto"] = "Entre 150 y 400 minutos de actividad moderada por semana"
@@ -111,14 +115,21 @@ def _foto_falsa(consulta, i):
                  "alt": consulta, "consulta": consulta}
 
 
-def activar(cifra_falsa_primera_vez=False):
+def activar(cifra_falsa_primera_vez=False, clave=None):
     imagenes.simulador_fotos = _foto_falsa
     os.environ["ARCHE_CANAL_VOZ"] = "prueba"
-    estado.update(falsa_primera_vez=cifra_falsa_primera_vez, llamadas=0)
+    estado.update(falsa_primera_vez=cifra_falsa_primera_vez, llamadas=0, clave=clave)
     groq.simulador = _groq
     fuentes.buscar = lambda *a, **k: ["https://www.who.int/simulacro"]
     fuentes.descargar_varias = lambda urls, max_ok=3, tema="": [
-        {"url": "https://www.who.int/simulacro", "texto": EXTRACTO, "fuerza": "fuerte"}]
+        {"url": "https://www.who.int/simulacro", "texto": _extracto_actual(), "fuerza": "fuerte"}]
+
+
+def _extracto_actual():
+    if estado.get("clave"):
+        from .simulacro_temas import TEMAS
+        return TEMAS[estado["clave"]][3]
+    return EXTRACTO
 
 
 def desactivar():

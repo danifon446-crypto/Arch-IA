@@ -350,6 +350,8 @@ def consultas_inteligentes(tema, categoria=""):
 SEMILLAS_SEGURIDAD = ("https://consumer.ftc.gov/articles/how-recognize-and-avoid-phishing-scams",
                       "https://www.cisa.gov/secure-our-world/recognize-and-report-phishing",
                       "https://www.cisa.gov/news-events/news/avoiding-social-engineering-and-phishing-attacks")
+SEMILLAS_COMPRAS = ("https://www.incibe.es/ciudadania/tematicas/compras-seguras-online",)
+_CLAVES_COMPRAS = ("compra", "tienda", "comercio", "pagina de compras", "pago en linea")
 _CLAVES_SEGURIDAD = ("phishing", "estafa", "fraude", "compras", "pagina", "segura", "contrasena", "hackeo", "wifi", "enlace", "tienda")
 
 
@@ -364,6 +366,8 @@ def buscar(tema, categoria="", alcance="", max_urls=6):
     consultas = extra or ([tema] + ["%s site:%s" % (tema, d) for d in dominios])
     urls = list(sugeridas)
     if any(k in normalizar(tema) for k in _CLAVES_SEGURIDAD):
+        if any(k in normalizar(tema) for k in _CLAVES_COMPRAS):
+            urls = list(SEMILLAS_COMPRAS) + urls
         urls = list(SEMILLAS_SEGURIDAD) + urls                 # páginas oficiales de la FTC y CISA sobre estafas y phishing
     if sugeridas:
         diag.append("páginas oficiales sugeridas por Groq: %d (se comprueba que existan y hablen del tema)" % len(sugeridas))

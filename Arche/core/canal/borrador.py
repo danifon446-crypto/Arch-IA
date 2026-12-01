@@ -3,11 +3,12 @@
 Arché nunca publica: lo máximo que hace es dejar el video en «listos/» cuando Daniel lo aprueba.
 """
 import random
+import re
 import shutil
 import time
 from pathlib import Path
 
-from . import audio, cierres, config, fuentes, groq, imagenes, subs, temas, video, voz
+from . import aperturas, audio, cierres, config, fuentes, groq, ilustra, imagenes, subs, temas, video, voz
 from . import guion as G
 from .util import ahora, contar_palabras, escribir_json, escribir_texto, leer_json
 
@@ -108,9 +109,13 @@ def producir(tema, categoria=None, alcance="Global", fuente_url=None, toque="", 
         fts = propia + fuentes.descargar_varias(urls, 3 - len(propia), tema)
         escribir_json(carpeta(vid) / "fuentes_texto.json", fts)
         est["fuentes"] = [{"url": f["url"], "fuerza": f["fuerza"], "nombre": fuentes.nombre_corto(f["url"])} for f in fts]
-        tipo, fam = G.elegir_variacion(hist, semilla)
-        cierre = cierres.elegir(hist["cierres"], semilla)
-        pc = contar_palabras(cierre)
+        es_obj = bool(ilustra.buscar(tema)) or bool(re.search(r"c[oó]mo funciona|qu[eé] es (un|una)\b", tema.lower()))
+        tipo, fam = G.elegir_variacion(hist, semilla, es_obj)
+        G.EVITAR_INICIOS[:] = aperturas.inicios_recientes(hist)
+        sigs = _siguientes(tema, 3)
+        cierre, forma_c, citados = cierres.elegir_forma(hist, semilla, sigs, "resumen provisional")
+        pc = 18 if forma_c == "limpio" else contar_palabras(cierre)
+        progreso("Apertura: %s · final: %s" % (aperturas.info(tipo)[0], cierres.FORMAS_CIERRE.get(forma_c, ("?",))[0]))
         progreso("Escribiendo el guion con Groq…")
         try:
             g, inf = _generar_verificado(tema, cat, alcance, fts, tipo, fam, toque, pc, progreso)
@@ -121,14 +126,24 @@ def producir(tema, categoria=None, alcance="Global", fuente_url=None, toque="", 
             escribir_json(carpeta(vid) / "fuentes_texto.json", [])
             est["fuentes"] = []
             g, inf = _generar_verificado(tema, cat, alcance, [], tipo, fam, toque, pc, progreso)
-        est.update(guion=g, cierre=cierre, verificacion=inf)
+        if forma_c == "limpio":
+            if g.get("resumen"):
+                cierre = g["resumen"]
+            else:
+                cierre, forma_c, citados = cierres.elegir(hist["cierres"], semilla), "comentar", []
+        est.update(guion=g, cierre=cierre, forma_cierre=forma_c, cierre_temas=citados, sigs=sigs, verificacion=inf)
         guardar(est)
         armar_medios(vid, progreso, backend)
         est = leer(vid)
         temas.registrar_video(hist, id=vid, tema=tema, fecha=ahora(), angulo=g.get("angulo", ""),
-                              angulo_familia=fam, tipo_gancho=tipo, cierre=cierre)
+                              angulo_familia=fam, tipo_gancho=tipo, cierre=cierre, forma_cierre=forma_c,
+                              inicio=aperturas.inicio_de(g.get("gancho", "")))
         hist = temas.historial()
         hist["cierres"].append(cierre)
+        pro = [x for x in hist.get("prometidos", []) if not temas.ya_hecho_tema(tema, x.get("tema", ""))]
+        if forma_c in ("adelanto", "pregunta_abierta"):
+            pro += [{"tema": t, "desde": vid, "fecha": ahora()} for t in citados]      # promesa registrada: el próximo video debe cumplirla
+        hist["prometidos"] = pro
         escribir_json(config.HISTORIAL, hist)
         return est
     except Exception as e:
@@ -136,6 +151,24 @@ def producir(tema, categoria=None, alcance="Global", fuente_url=None, toque="", 
         est.update(estado="error", error=str(e))
         guardar(est)
         raise
+
+
+def _siguientes(actual, n=3):
+    """Próximos temas: primero los PROMETIDOS en un final anterior, luego el banco."""
+    out = []
+    try:
+        h = temas.historial()
+        for x in h.get("prometidos", []):
+            if x.get("tema") and not temas.ya_hecho_tema(actual, x["tema"]) and x["tema"] not in out:
+                out.append(x["tema"])
+        for tema, _c, _a in temas.BANCO:
+            if len(out) >= n:
+                break
+            if not temas.ya_hecho_tema(actual, tema) and not temas.ya_hecho(tema, h) and tema not in out:
+                out.append(tema)
+    except Exception:
+        pass
+    return out[:n]
 
 
 def _siguiente_tema(actual):
@@ -150,7 +183,70 @@ def _siguiente_tema(actual):
     return ""
 
 
+def _escena_cierre(est):
+    """La tarjeta final cambia según la forma del final (adelanto, votación, reto…)."""
+    forma, temas_ = est.get("forma_cierre", "comentar"), est.get("cierre_temas") or []
+    base = {"sec": "cierre", "ancla": "", "tipo": "icono", "icono": "sobre", "titulo": "", "detalle": "", "items": [], "busqueda": "", "efecto": "pulso"}
+    if forma in ("adelanto", "pregunta_abierta") and temas_:
+        return dict(base, titulo="PRÓXIMO VIDEO", detalle=temas_[0][:60])
+    if forma == "votacion" and len(temas_) >= 2:
+        return dict(base, tipo="lista", titulo="Tú eliges", items=["%s  %s" % ("ABC"[i], t[:38]) for i, t in enumerate(temas_[:3])])
+    if forma == "reto":
+        return dict(base, icono="check", titulo="MINI RETO", detalle="Compruébalo hoy", efecto="")
+    if forma == "limpio":
+        return dict(base, icono="hexagono", titulo=config.SERIE_PANTALLA, detalle="Hasta el próximo")
+    return dict(base, titulo="TU TURNO", detalle="Cuéntame tu caso" if forma == "cotidiana" else "¿Qué tema sigue?")
+
+
+MEDIOS_CLAVES = {"VOZ_EDGE": str, "VOZ_ROBOT": str, "VOZ_RITMO_BASE": float, "PAUSA_FRASE": float, "MUSICA": bool,
+                 "MUSICA_VOL": float, "SFX": bool, "SFX_VOL": float}
+VOCES_OK = ("es-CO-GonzaloNeural", "es-MX-JorgeNeural", "es-CO-SalomeNeural", "es-MX-DaliaNeural", "es-ES-AlvaroNeural",
+            "es-ES-ElviraNeural", "es-AR-TomasNeural", "es-US-AlonsoNeural", "es-US-PalomaNeural", "es-MX-LibertoNeural")
+
+
+def medios_validos(m):
+    """Filtra lo que el estudio guarda por video (voz, efecto, ritmo, volúmenes, música). Lo raro se descarta."""
+    sal = {}
+    for k, v in (m or {}).items():
+        if k == "musica_semilla":
+            if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10**6:
+                sal[k] = v
+        elif k in MEDIOS_CLAVES:
+            t = MEDIOS_CLAVES[k]
+            if t is bool and isinstance(v, bool):
+                sal[k] = v
+            elif t is float and isinstance(v, (int, float)) and not isinstance(v, bool):
+                lim = {"VOZ_RITMO_BASE": (-40, 40), "PAUSA_FRASE": (0, 2), "MUSICA_VOL": (0, 1), "SFX_VOL": (0, 2)}[k]
+                if lim[0] <= v <= lim[1]:
+                    sal[k] = float(v)
+            elif t is str and isinstance(v, str) and (v in ("", "suave", "medio", "fuerte") if k == "VOZ_ROBOT" else v in VOCES_OK):
+                sal[k] = v
+    return sal
+
+
+class con_medios:
+    """Aplica unos instantes los ajustes propios de un video (voz, música…) sobre config y los devuelve al salir."""
+    def __init__(self, est):
+        self.m = medios_validos(est.get("medios"))
+
+    def __enter__(self):
+        self.prev = {k: getattr(config, k) for k in self.m if hasattr(config, k)}
+        for k, v in self.m.items():
+            if hasattr(config, k):
+                setattr(config, k, v)
+        return self
+
+    def __exit__(self, *a):
+        for k, v in self.prev.items():
+            setattr(config, k, v)
+
+
 def armar_medios(vid, progreso=_noop, backend=None):
+    with con_medios(leer(vid)):
+        return _armar_medios(vid, progreso, backend)
+
+
+def _armar_medios(vid, progreso=_noop, backend=None):
     """Voz + música + video + portada + subtítulos + hoja de revisión, a partir del guion guardado."""
     est = leer(vid)
     g, d = est["guion"], carpeta(vid)
@@ -159,12 +255,12 @@ def armar_medios(vid, progreso=_noop, backend=None):
         secciones["quiz"] = G.frases_quiz(g)
     secciones.update(dato=g["dato"], usalo=g["usalo"], cierre=est["cierre"])
     progreso("Generando la voz…")
-    info = voz.sintetizar_ajustada(secciones, d, backend)
+    info = voz.sintetizar_ajustada(secciones, d, backend, aperturas.silencio_inicial(g.get("tipo_gancho", "")) or None)
     alertas = []
     if not info["en_rango"]:
         alertas.append("La duración quedó en %.1f s (fuera de 45–60 s). Edita el guion o dímelo." % info["duracion"])
     progreso("Componiendo la música y el efecto de voz…")
-    audio.generar_musica(info["duracion"], est["semilla"], d / "musica.wav")
+    audio.generar_musica(info["duracion"], (est.get("medios") or {}).get("musica_semilla", est["semilla"]), d / "musica.wav")
     voz_mix = audio.robotizar(info["audio"], d / "voz_robot.wav", config.VOZ_ROBOT) if config.VOZ_ROBOT else info["audio"]
     escenas = list(g.get("escenas") or imagenes.respaldo_desde_pantalla(g))
     if g.get("alerta"):                                  # la alerta abre el video (dura lo que la primera frase)
@@ -179,10 +275,8 @@ def armar_medios(vid, progreso=_noop, backend=None):
         escenas.append({"sec": "quiz", "ancla": "", "tipo": "pregunta", "pregunta": q["pregunta"], "opciones": q["opciones"],
                         "correcta": q["correcta"], "icono": "", "titulo": "", "detalle": "", "items": [], "busqueda": "",
                         "efecto": ""})
-    siguiente = _siguiente_tema(est["tema"])
-    escenas.append({"sec": "cierre", "ancla": "", "tipo": "icono", "icono": "sobre", "titulo": "¿Qué tema sigue?",
-                    "detalle": ("Próximo: " + siguiente) if siguiente else "Escríbelo en los comentarios",
-                    "items": [], "busqueda": "", "efecto": "pulso"})
+    escenas.append(_escena_cierre(est))
+    escenas = ilustra.resolver(escenas, progreso)
     prep = imagenes.preparar(d, escenas, progreso)
     sfx = audio.generar_sfx(video.eventos_sfx(prep, info), info["duracion"], d / "sfx.wav") if config.SFX else None
     audio.mezclar(voz_mix, d / "musica.wav", d / "mezcla.wav", sfx)
@@ -190,6 +284,7 @@ def armar_medios(vid, progreso=_noop, backend=None):
     if sin_foto:
         alertas.append("%d foto(s) no se encontraron en Pexels y se cambiaron por ilustraciones." % len(sin_foto))
     progreso("Montando el video (unos minutos; puedes seguir usando el PC)…")
+    g = dict(g, aviso_corto=config.AVISOS_CORTOS.get(est["categoria"], ""))        # etiqueta discreta solo en la tarjeta final
     video.renderizar(g, info, d / "mezcla.wav", d / "video.mp4", est["semilla"],
                      progreso=lambda p: progreso("Montando el video… %d%%" % p), escenas=prep)
     video.portada(g, info, d / "portada.png", est["semilla"], escenas=prep)
@@ -219,11 +314,15 @@ def hoja_revision(est):
              " (SENSIBLE: revisa dos veces)" if sens else ""),
          "", "## Lo que dice el video", "",
          "**Alerta de apertura:** " + (("%s %s" % (g["alerta"]["titulo"], g["alerta"]["frase"])) if g.get("alerta") else "—"), "",
-         "**Gancho:** " + g["gancho"], "",
+         "**Gancho:** " + g["gancho"] + ("  _(forma: %s)_" % aperturas.info(g.get("tipo_gancho", ""))[0] if g.get("tipo_gancho") else ""), "",
          ("**Quiz:** %s  %s — correcta: %s. %s" % (g["quiz"]["pregunta"], " / ".join("%s) %s" % ("ABC"[i], o) for i, o in enumerate(g["quiz"]["opciones"])),
                                                    "ABC"[g["quiz"]["correcta"]], g["quiz"]["explica"]) if g.get("quiz") else "**Quiz:** —"), "",
          "**El dato:** " + g["dato"], "",
-         "**Úsalo así hoy:** " + g["usalo"], "", "**Cierre:** " + est["cierre"], ""]
+         "**Úsalo así hoy:** " + g["usalo"], "", "**Cierre:** " + est["cierre"] + ("  _(forma: %s)_" % cierres.FORMAS_CIERRE.get(est.get("forma_cierre", ""), ("",))[0] if est.get("forma_cierre") else ""), ""]
+    if g.get("aperturas"):
+        L += ["**Otras aperturas posibles** (cámbialas en el estudio): " + " · ".join("«%s» (%s)" % (a["frase"], a["forma"]) for a in g["aperturas"]), ""]
+    if g.get("resumen"):
+        L += ["**Resumen en una oración:** " + g["resumen"], ""]
     if est.get("alertas"):
         L += ["## Alertas", ""] + ["- " + a for a in est["alertas"]] + [""]
     L += ["## Lo que tienes que comprobar (con la fuente abierta)", ""]
@@ -327,7 +426,7 @@ def aprobar(vid, confirmo_datos=False, acepto_sin_verificar=False, acepto_sin_to
     creditos = "\n".join("- %s (Pexels): %s" % (i["credito"].get("fotografo", "?"), i["credito"].get("pagina", ""))
                          for i in est.get("imagenes", []) if i.get("credito"))
     publicacion = "%s\n\n%s\n\nFuentes:\n%s\n\n%s%s\n\nHecho con voz sintética." % (
-        g.get("titulo_publicacion", est["tema"]), g.get("descripcion", ""), fuentes_txt or "(sin fuentes descargadas)",
+        g.get("titulo_publicacion", est["tema"]), (g.get("descripcion", "") + (("\n\n" + g["aviso"]) if g.get("aviso") else "")), fuentes_txt or "(sin fuentes descargadas)",
         " ".join(g.get("hashtags", [])), ("\n\nFotos:\n" + creditos) if creditos else "")
     escribir_texto(dest / "publicacion.txt", publicacion)
     est.update(estado="aprobado", aprobado=ahora())

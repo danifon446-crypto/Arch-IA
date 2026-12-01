@@ -71,3 +71,45 @@ def agregar_extra(frases):
     if nuevas:
         escribir_json(config.CIERRES_EXTRA, _extra() + nuevas)
     return nuevas
+
+# ---- Finales con formas distintas (el video debe dejar ganas de más) -------------------------------
+FORMAS_CIERRE = {
+    "adelanto": ("Adelanto del próximo", "En el próximo video: {t1}. Sigue el canal para no perdértelo."),
+    "pregunta_abierta": ("Pregunta que responde el siguiente", "Queda una pregunta en el aire, y el siguiente video la responde: {t1}."),
+    "reto": ("Mini reto", "Mini reto: antes de que acabe el día, pon esto en práctica y compruébalo tú mismo. Después, cuéntame qué encontraste."),
+    "votacion": ("Votación", "Tú eliges el próximo: A, {t1}. B, {t2}. O C, {t3}. Vota con tu letra en los comentarios."),
+    "cotidiana": ("Pregunta cotidiana", "¿Te ha pasado algo parecido? Cuéntame tu caso en los comentarios; me sirve para el próximo video."),
+    "limpio": ("Cierre limpio", "{resumen}"),
+    "comentar": ("Invitar a comentar", None),          # usa las frases de BANCO
+}
+ORDEN_CIERRE = list(FORMAS_CIERRE)
+
+
+def _t(s, n=60):
+    s = " ".join((s or "").split())
+    return s if len(s) <= n else s[:n].rsplit(" ", 1)[0]
+
+
+def elegir_forma(hist, semilla=None, temas_siguientes=(), resumen=""):
+    """Devuelve (texto, forma, temas_citados). No repite la forma de los 3 últimos videos ni una frase de los últimos 20."""
+    rnd = random.Random(semilla)
+    recientes = [v.get("forma_cierre") for v in hist.get("videos", [])][-3:]
+    ok = []
+    for f in ORDEN_CIERRE:
+        if f in recientes:
+            continue
+        if f in ("adelanto", "pregunta_abierta") and not temas_siguientes:
+            continue
+        if f == "votacion" and len(temas_siguientes) < 3:
+            continue
+        if f == "limpio" and not resumen:
+            continue
+        ok.append(f)
+    forma = rnd.choice(ok or ["comentar"])
+    if forma == "comentar":
+        return elegir(hist.get("cierres", []), semilla), forma, []
+    plantilla = FORMAS_CIERRE[forma][1]
+    ts = [_t(x) for x in temas_siguientes] + ["", "", ""]
+    texto = plantilla.format(t1=ts[0], t2=ts[1], t3=ts[2], resumen=resumen.strip())
+    citados = [t for t in ts[:3 if forma == "votacion" else 1] if t] if forma != "reto" and forma != "cotidiana" and forma != "limpio" else []
+    return texto, forma, citados

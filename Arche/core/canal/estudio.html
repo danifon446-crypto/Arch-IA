@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estudio del canal · Arché</title>
+<style>
+:root{--bg:#151515;--panel:#1f1d1c;--panel2:#272423;--linea:#3a3532;--txt:#eee9e1;--mut:#9a948c;--or:#e87019;--or2:#ff8a3d;--ok:#46c878;--mal:#d4474c;--amb:#f0b432;--r:10px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{background:#171514;border:1px solid var(--linea);border-radius:7px;padding:6px 9px;width:100%;min-width:0}
+textarea{resize:vertical;min-height:60px}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--or);outline-offset:-1px;border-color:var(--or)}
+input[type=checkbox],input[type=radio]{width:auto;accent-color:var(--or)}
+button{background:var(--panel2);border:1px solid var(--linea);border-radius:7px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--or)}
+button.pri{background:var(--or);border-color:var(--or);color:#1a0d02;font-weight:600}
+button.pri:hover{background:var(--or2)}
+button.peq{padding:2px 8px;font-size:13px}
+button.pel{border-color:#5a2a2c;color:#f19a9d}
+button:disabled{opacity:.45;cursor:not-allowed}
+a{color:var(--or2)}
+h2,h3,h4{margin:.2em 0 .5em}
+h3{font-size:16px;color:var(--or2)}
+small,.mut{color:var(--mut)}
+code,pre{font-family:ui-monospace,Consolas,monospace}
+.top{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--linea);background:#111;position:sticky;top:0;z-index:20;flex-wrap:wrap}
+.marca{font-weight:700;letter-spacing:.04em}.marca b{color:var(--or)}
+.top .esp{flex:1}
+.app{display:grid;grid-template-columns:270px 1fr;min-height:calc(100vh - 54px)}
+aside{border-right:1px solid var(--linea);padding:12px;background:#181615}
+main{padding:14px 18px;min-width:0}
+@media(max-width:900px){body{font-size:16px}button,select,input,textarea{min-height:40px;font-size:16px}.tabs{overflow-x:auto;white-space:nowrap}video{max-width:100%}.modal>div{max-width:96vw}.app{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--linea)}main{padding:12px 10px}}
+.vid{display:block;width:100%;text-align:left;margin:6px 0;padding:8px 10px}
+.vid.sel{border-color:var(--or);background:#2c1f15}
+.vid .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip{display:inline-block;border-radius:99px;padding:0 8px;font-size:12px;border:1px solid var(--linea);color:var(--mut);margin-right:4px}
+.chip.borrador{color:var(--amb);border-color:#6b5420}.chip.aprobado{color:var(--ok);border-color:#235a38}.chip.error,.chip.rechazado{color:var(--mal);border-color:#6a2326}.chip.produciendo{color:var(--or2);border-color:var(--or)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--linea);margin-bottom:14px;flex-wrap:wrap}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:7px 7px 0 0;background:none;padding:9px 14px}
+.tabs button.on{border-bottom-color:var(--or);color:var(--or2);font-weight:600}
+.card{background:var(--panel);border:1px solid var(--linea);border-radius:var(--r);padding:12px 14px;margin-bottom:12px}
+.fila{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.fila>*{flex:1 1 140px}
+.fila>.fijo{flex:0 0 auto}
+label.c{display:block;margin:8px 0 3px;font-size:13px;color:var(--mut)}
+.dos{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;align-items:start}
+.tres{display:grid;grid-template-columns:300px minmax(0,1fr) 300px;gap:14px;align-items:start}
+@media(max-width:1100px){.tres{grid-template-columns:1fr}.dos{grid-template-columns:1fr}}
+.pega{position:sticky;top:64px}
+.banda{background:#2a1c12;border-bottom:1px solid var(--or);padding:8px 16px;display:none}
+.banda.on{display:block}
+.barra{height:8px;border-radius:99px;background:#332e2b;overflow:hidden;margin-top:6px}
+.barra i{display:block;height:100%;background:var(--or);transition:width .4s}
+.aviso{border-left:4px solid var(--amb);background:#2b2412;padding:8px 12px;border-radius:6px;margin:8px 0}
+.aviso.mal{border-color:var(--mal);background:#2c1517}.aviso.ok{border-color:var(--ok);background:#12251a}
+.fuente{max-height:62vh;overflow:auto;background:#121110;border:1px solid var(--linea);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-word;font-size:13px}
+mark{background:var(--or);color:#1a0d02;border-radius:3px;padding:0 2px}
+.escena{display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center;padding:6px 8px;border:1px solid var(--linea);border-radius:8px;margin:5px 0;background:var(--panel);cursor:pointer}
+.escena.sel{border-color:var(--or);background:#2c1f15}
+.escena .n{color:var(--mut);width:22px;text-align:right}
+.escena .l{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px}
+.sec-gancho{color:#f0b432}.sec-dato{color:#6cb4ee}.sec-usalo{color:#46c878}
+.acc{display:flex;gap:2px}
+.vista{width:100%;max-width:300px;border-radius:10px;border:1px solid var(--linea);background:#000;display:block;margin:0 auto}
+.rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px;max-height:58vh;overflow:auto}
+.rejilla button{display:flex;flex-direction:column;align-items:center;padding:6px 2px;font-size:11px;gap:2px;word-break:break-all}
+.rejilla img,.ico{width:48px;height:48px;background:#2a2624;border-radius:8px}
+.modal{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;z-index:50;padding:14px}
+.modal>div{background:var(--panel);border:1px solid var(--or);border-radius:12px;padding:16px;max-width:760px;width:100%;max-height:90vh;overflow:auto}
+.tabla{width:100%;border-collapse:collapse;font-size:13px}
+.tabla td,.tabla th{padding:3px 4px;vertical-align:middle;text-align:left}
+.tabla input,.tabla select{padding:3px 6px}
+.forma{display:flex;gap:4px;flex-wrap:wrap;align-items:flex-end;padding:6px;border:1px solid var(--linea);border-radius:8px;margin:4px 0;background:#1a1817}
+.forma label{font-size:11px;color:var(--mut);display:flex;flex-direction:column;width:62px}
+.forma label.w{width:120px}
+.ilusbox{position:relative;width:100%;max-width:480px;aspect-ratio:1;background:#1c1918;border-radius:10px;overflow:hidden}
+.ilusbox.colocar{cursor:crosshair;outline:2px dashed var(--or)}
+.ilusbox img{width:100%;height:100%;display:block}
+.punto{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--or);border:2px solid #fff;pointer-events:none}
+.punto span{position:absolute;left:16px;top:-3px;white-space:nowrap;font-size:11px;background:#000b;padding:0 4px;border-radius:4px}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#111;border:1px solid var(--or);padding:10px 16px;border-radius:10px;z-index:80;max-width:92vw}
+.toast.mal{border-color:var(--mal)}
+video{width:100%;max-width:360px;border-radius:10px;background:#000;display:block}
+pre.rev{white-space:pre-wrap;font-size:13px;background:#121110;padding:10px;border-radius:8px}
+.barraw{display:flex;height:10px;border-radius:99px;overflow:hidden;background:#332e2b;margin:6px 0}
+.barraw i{display:block;height:100%}
+details summary{cursor:pointer;color:var(--mut);margin:6px 0}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="marca"><b>ARCHÉ</b> · Estudio del canal</div>
+  <small class="mut" id="base"></small>
+  <div class="esp"></div>
+  <span id="sucio" class="chip" style="display:none;color:var(--amb);border-color:#6b5420">cambios sin guardar</span>
+  <label style="display:none" id="lbltoque"><input type="checkbox" id="toque"> cuenta como mi toque</label>
+  <button class="pri" id="btnGuardar" style="display:none">Guardar cambios</button>
+</div>
+<div class="banda" id="banda"></div>
+<div class="app">
+  <aside>
+    <button class="pri" style="width:100%" id="btnNuevo">+ Nuevo video</button>
+    <div id="lista" style="margin-top:8px"></div>
+    <p class="mut" style="font-size:12px;margin-top:14px">Corre en tu PC (y en tu celular si lo abriste con --cel). Nada se publica en internet ni se aprueba desde aquí.</p>
+  </aside>
+  <main>
+    <div class="tabs" id="tabs"></div>
+    <div id="panel"></div>
+  </main>
+</div>
+<div id="modales"></div>
+
+<script>
+"use strict";
+const $=(s,r=document)=>r.querySelector(s);
+function h(tag,props,...kids){
+  const el=document.createElement(tag);
+  for(const[k,v]of Object.entries(props||{})){
+    if(v===undefined||v===null||v===false&&!(k in el))continue;
+    if(k==='class')el.className=v;
+    else if(k==='style')el.style.cssText=v;
+    else if(k.startsWith('on'))el.addEventListener(k.slice(2),v);
+    else if(k in el&&k!=='list')el[k]=v;
+    else el.setAttribute(k,v);
+  }
+  for(const c of kids.flat(9)){if(c===null||c===undefined||c===false)continue;el.append(c.nodeType?c:document.createTextNode(String(c)))}
+  return el;
+}
+async function api(ruta,cuerpo){
+  const o=cuerpo===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Estudio':'1'},body:JSON.stringify(cuerpo)};
+  const r=await fetch(ruta,o);
+  if(!r.ok){let m=r.statusText;try{m=(await r.json()).error||m}catch(e){}throw new Error(m)}
+  return(r.headers.get('Content-Type')||'').includes('json')?r.json():r.blob();
+}
+function toast(msg,mal){const t=h('div',{class:'toast'+(mal?' mal':'')},msg);document.body.append(t);setTimeout(()=>t.remove(),mal?7000:3500)}
+function debounce(f,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>f(...a),ms)}}
+function palabras(s){return((s||'').match(/[\p{L}\p{N}_]+/gu)||[]).length}
+const clone=o=>JSON.parse(JSON.stringify(o));
+
+// ---------------------------------------------------------------- estado
+const S={videos:[],sel:null,D:null,dirty:false,ESQ:null,tab:'video',cierres:null,tareas:{},fte:0,marca:null,esc:0,ilus:{lista:[],clave:null,I:null,vista:'exterior',colocando:null,sucia:false}};
+const TABS=[['video','Video'],['guion','Guion'],['escenas','Escenas'],['ilus','Ilustraciones'],['ajustes','Ajustes']];
+
+function sucio(v=true){
+  S.dirty=v;
+  $('#sucio').style.display=v?'':'none';
+  $('#btnGuardar').style.display=S.D?'':'none';
+  $('#lbltoque').style.display=S.D?'':'none';
+  $('#btnGuardar').disabled=!v;
+}
+window.addEventListener('beforeunload',e=>{if(S.dirty||S.ilus.sucia){e.preventDefault();e.returnValue=''}});
+
+// ---------------------------------------------------------------- lista + carga
+async function cargarLista(){
+  const r=await api('/api/videos');
+  S.videos=r.videos;$('#base').textContent=r.base;
+  if(r.tarea&&!S.tareas[r.tarea])seguir(r.tarea);
+  const L=$('#lista');L.replaceChildren();
+  if(!S.videos.length)L.append(h('p',{class:'mut'},'Aún no hay videos. Crea el primero con «Nuevo video».'));
+  for(const v of S.videos.slice().reverse()){
+    L.append(h('button',{class:'vid'+(v.id===S.sel?' sel':''),onclick:()=>elegir(v.id)},
+      h('div',{class:'t'},v.id.split('-')[0]+' · '+v.tema),
+      h('div',null,h('span',{class:'chip '+v.estado},v.estado),v.duracion?h('span',{class:'chip'},v.duracion+' s'):null,
+        v.verificado?h('span',{class:'chip',style:'color:var(--ok)'},'verificado'):h('span',{class:'chip',style:'color:var(--amb)'},'sin verificar'))));
+  }
+}
+async function elegir(id,forzar){
+  if(!forzar&&S.dirty&&!confirm('Tienes cambios sin guardar en este video. ¿Descartarlos?'))return;
+  try{S.D=await api('/api/video/'+id);}catch(e){toast(e.message,true);return}
+  S.sel=id;S.fte=0;S.marca=null;S.esc=0;sucio(false);cargarLista();render();
+}
+async function recargar(){if(S.sel){try{S.D=await api('/api/video/'+S.sel)}catch(e){toast(e.message,true)}}}
+
+// ---------------------------------------------------------------- tareas
+function seguir(tid,alFin){
+  S.tareas[tid]={id:tid,desde:0,alFin,estado:'corriendo',mensajes:[],titulo:'…',pct:null};
+  if(!S.timer)S.timer=setInterval(sondear,1000);
+  sondear();
+}
+async function sondear(){
+  for(const t of Object.values(S.tareas)){
+    if(t.estado!=='corriendo')continue;
+    try{
+      const r=await api('/api/tareas/'+t.id+'?desde='+t.desde);
+      t.desde=r.n;t.mensajes.push(...r.mensajes);Object.assign(t,{estado:r.estado,titulo:r.titulo,pct:r.pct,seg:r.seg,error:r.error,resultado:r.resultado});
+      if(r.estado!=='corriendo'){
+        toast(r.estado==='listo'?'Listo: '+r.titulo:'Falló: '+r.titulo+' — '+r.error,r.estado!=='listo');
+        await cargarLista();
+        if(S.sel&&r.estado==='listo'&&(r.resultado&&r.resultado.id===S.sel)&&!S.dirty){await recargar();render()}
+        if(t.alFin)t.alFin(r);
+      }
+    }catch(e){t.estado='error';t.error=e.message}
+  }
+  pintarBanda();
+  if(!Object.values(S.tareas).some(t=>t.estado==='corriendo')){clearInterval(S.timer);S.timer=null}
+}
+function pintarBanda(){
+  const b=$('#banda');const act=Object.values(S.tareas).filter(t=>t.estado==='corriendo');
+  const rec=Object.values(S.tareas).filter(t=>t.estado==='error').slice(-1);
+  b.className='banda'+(act.length||rec.length?' on':'');b.replaceChildren();
+  for(const t of act){
+    b.append(h('div',null,h('b',null,t.titulo),' · ',Math.round(t.seg||0)+' s · ',t.mensajes[t.mensajes.length-1]||'empezando…'),
+      h('div',{class:'barra'},h('i',{style:'width:'+(t.pct==null?15:t.pct)+'%'})));
+  }
+  for(const t of rec)b.append(h('div',{style:'color:#f19a9d'},'Error en «'+t.titulo+'»: '+t.error+' ',h('button',{class:'peq',onclick:()=>{delete S.tareas[t.id];pintarBanda()}},'cerrar'),' ',
+      h('button',{class:'peq',onclick:()=>alert(t.mensajes.join('\n')||'(sin mensajes)')},'ver registro')));
+}
+
+// ---------------------------------------------------------------- pestañas
+function render(){
+  const T=$('#tabs');T.replaceChildren(...TABS.map(([k,n])=>h('button',{class:S.tab===k?'on':'',onclick:()=>{S.tab=k;render()}},n)));
+  $('#btnGuardar').style.display=S.D?'':'none';$('#lbltoque').style.display=S.D?'':'none';
+  const P=$('#panel');P.replaceChildren();
+  const needs=['video','guion','escenas'].includes(S.tab);
+  if(needs&&!S.D){P.append(h('div',{class:'card'},'Elige un video de la lista (o crea uno nuevo).'));return}
+  ({video:tabVideo,guion:tabGuion,escenas:tabEscenas,ilus:tabIlus,ajustes:tabAjustes})[S.tab](P);
+}
+
+// ---------------------------------------------------------------- nuevo video
+$('#btnNuevo').onclick=async()=>{
+  if(!S.ESQ)S.ESQ=await api('/api/esquema');
+  const tema=h('input',{placeholder:'p. ej. Cómo leer la etiqueta de un cable'}),
+    cat=h('select',null,h('option',{value:''},'(adivinar)'),S.ESQ.categorias.map(c=>h('option',{value:c},c))),
+    alc=h('input',{value:'Global'}),url=h('input',{placeholder:'https://… (opcional)'}),toq=h('textarea',{placeholder:'Tu observación propia (opcional)'});
+  const m=h('div',{class:'modal'},h('div',null,h('h3',null,'Nuevo video'),
+    h('label',{class:'c'},'Tema'),tema,h('div',{class:'fila'},h('div',null,h('label',{class:'c'},'Categoría'),cat),h('div',null,h('label',{class:'c'},'Alcance'),alc)),
+    h('label',{class:'c'},'Fuente propia (URL)'),url,h('label',{class:'c'},'Tu toque'),toq,
+    h('p',{class:'mut'},'Necesita internet (fuentes, Groq y voz de Microsoft) y tarda varios minutos. Puedes seguir usando el estudio mientras tanto.'),
+    h('div',{class:'fila'},h('button',{class:'fijo',onclick:()=>m.remove()},'Cancelar'),h('button',{class:'pri fijo',onclick:async()=>{
+      try{const r=await api('/api/producir',{tema:tema.value,categoria:cat.value,alcance:alc.value,fuente_url:url.value,toque:toq.value});
+        m.remove();seguir(r.tarea,async f=>{if(f.estado==='listo'&&f.resultado)elegir(f.resultado.id,true)});}catch(e){toast(e.message,true)}}},'Producir'))));
+  $('#modales').append(m);tema.focus();
+};
+
+// ---------------------------------------------------------------- pestaña VIDEO
+function tabVideo(P){
+  const D=S.D,e=D.est,id=e.id,a=D.archivos;
+  P.append(h('h2',null,id+' — '+e.tema));
+  const izq=h('div'),der=h('div');
+  P.append(h('div',{class:'dos'},izq,der));
+  izq.append(h('div',{class:'card'},
+    a['video.mp4']?h('video',{controls:true,preload:'metadata',src:'/api/video/'+id+'/archivo/video.mp4?'+(e.listo_en||''),poster:a['portada.png']?'/api/video/'+id+'/archivo/portada.png?'+(e.listo_en||''):null}):h('p',{class:'mut'},'Este video todavía no tiene video.mp4.'),
+    h('p',null,h('span',{class:'chip '+e.estado},e.estado),' categoría ',h('b',null,e.categoria),' · alcance ',e.alcance,' · duración ',h('b',null,(e.duracion||'?')+' s'),' · voz ',e.voz||'?'),
+    e.editado?h('p',{class:'mut'},'Editado en el estudio: '+e.editado):null,
+    e.error?h('div',{class:'aviso mal'},'Error: '+e.error):null,
+    (e.alertas||[]).map(x=>h('div',{class:'aviso'},x))));
+  const ver=e.verificacion||{};
+  izq.append(h('div',{class:'card'},h('h3',null,'Verificación automática'),
+    h('div',{class:'aviso '+(ver.ok?'ok':'mal')},ver.ok?'Cada cifra y cita aparece en las fuentes descargadas.':(ver.motivo||'Hay puntos sin respaldo.')),
+    h('p',{class:'mut'},'Los detalles por afirmación están en la pestaña Guion. Esta comprobación solo ve que el texto esté escrito en la página; el criterio final es tuyo.')));
+  // acciones
+  const btnRe=h('button',{class:'pri',onclick:async()=>{
+    if(S.dirty){toast('Guarda primero tus cambios.',true);return}
+    if(!confirm('Rehacer todo: vuelve a generar voz, música y video con el guion guardado. Necesita internet (voz de Microsoft) y tarda varios minutos. ¿Seguir?'))return;
+    try{const r=await api('/api/video/'+id+'/rehacer',{});seguir(r.tarea,async()=>{await recargar();render()})}catch(x){toast(x.message,true)}}},'Rehacer todo');
+  der.append(h('div',{class:'card'},h('h3',null,'Acciones'),
+    h('div',{class:'fila'},btnRe,
+      h('button',{onclick:async()=>{try{const r=await api('/api/video/'+id+'/exportar',{});toast('Copiado a '+r.ruta+' ('+r.copiados.join(', ')+(r.faltan.length?'; faltan: '+r.faltan.join(', '):'')+')')}catch(x){toast(x.message,true)}}},'Exportar'),
+      h('button',{disabled:!a['REVISION.md'],onclick:async()=>{const t=await(await fetch('/api/video/'+id+'/archivo/REVISION.md')).text();
+        const m=h('div',{class:'modal',onclick:ev=>{if(ev.target===m)m.remove()}},h('div',null,h('h3',null,'REVISION.md'),h('pre',{class:'rev'},t),h('button',{onclick:()=>m.remove()},'Cerrar')));$('#modales').append(m)}},'Abrir REVISION.md')),
+    h('p',{class:'mut',style:'margin-top:10px'},'«Solo voz» y «Solo video» no están disponibles: voz_info.json no guarda los tiempos de cada palabra ni el audio, y cualquier cambio de texto mueve todos los tiempos, así que la voz y el video siempre se regeneran juntos. Guardar cambios solo escribe estado.json y REVISION.md; «Rehacer todo» es lo que vuelve a montar el video.'),
+    h('p',{class:'mut'},'Exportar copia video.mp4, portada.png, subtitulos.srt y REVISION.md a exportados/'+id+'/ dentro de la carpeta de datos.')));
+  // voz y música de ESTE video
+  const M=D.medios||{base:{},propios:{},voces:[]},mv=Object.assign({},M.base,M.propios);
+  const cm=h('div',{class:'card'},h('h3',null,'Voz y música de este video'),
+    h('p',{class:'mut'},'Solo afectan a este video. Guarda y pulsa «Rehacer todo» para aplicarlos; «Probar voz» te deja oír una frase antes.'));
+  const fila=(et,campo)=>h('div',{style:'margin:8px 0'},h('label',{class:'c'},et),campo);
+  const num=(k,min,max,paso)=>h('input',{type:'number',min,max,step:paso,value:mv[k],oninput:ev=>{if(ev.target.value!=='')mv[k]=parseFloat(ev.target.value)}});
+  cm.append(
+    fila('Voz',h('select',{onchange:ev=>mv.VOZ_EDGE=ev.target.value},(M.voces||[]).map(o=>h('option',{value:o,selected:mv.VOZ_EDGE===o},o)))),
+    fila('Efecto robot',h('select',{onchange:ev=>mv.VOZ_ROBOT=ev.target.value},['','suave','medio','fuerte'].map(o=>h('option',{value:o,selected:mv.VOZ_ROBOT===o},o||'(sin efecto)')))),
+    fila('Ritmo de la voz (% más rápido, − más lento)',num('VOZ_RITMO_BASE',-40,40,1)),
+    fila('Pausa entre frases (segundos)',num('PAUSA_FRASE',0,2,0.02)),
+    fila('Volumen de la música (0 a 1)',num('MUSICA_VOL',0,1,0.02)),
+    fila('Volumen de efectos de sonido (0 a 2)',num('SFX_VOL',0,2,0.05)),
+    h('div',{class:'fila'},
+      h('label',null,h('input',{type:'checkbox',checked:mv.MUSICA!==false,onchange:ev=>mv.MUSICA=ev.target.checked}),' con música'),
+      h('label',null,h('input',{type:'checkbox',checked:mv.SFX!==false,onchange:ev=>mv.SFX=ev.target.checked}),' con efectos de sonido')),
+    h('div',{class:'fila',style:'margin-top:8px'},
+      h('button',{onclick:()=>{mv.musica_semilla=Math.floor(Math.random()*900000);toast('Otra música elegida (nota base distinta). Guarda y rehaz.')}},'Cambiar la música'),
+      h('button',{class:'pri',onclick:async()=>{try{await api('/api/video/'+id+'/medios',{medios:mv});toast('Guardado para este video');await recargar()}catch(x){toast(x.message,true)}}},'Guardar'),
+      h('button',{onclick:async()=>{try{await api('/api/video/'+id+'/medios',{medios:{}});toast('Vuelve a los ajustes generales');await recargar();render()}catch(x){toast(x.message,true)}}},'Quitar los míos')));
+  const frase=h('textarea',{rows:2,style:'width:100%',placeholder:'Frase a probar (vacío = el gancho)'});
+  const aud=h('audio',{controls:true,style:'width:100%;margin-top:6px;display:none'});
+  cm.append(h('div',{style:'margin-top:12px'},frase,h('button',{onclick:async()=>{
+    try{await api('/api/video/'+id+'/medios',{medios:mv});const r=await api('/api/video/'+id+'/probar_voz',{texto:frase.value});
+      seguir(r.tarea,async()=>{aud.src='/api/video/'+id+'/archivo/prueba_voz.wav?'+Date.now();aud.style.display='block';aud.play().catch(()=>{})})}catch(x){toast(x.message,true)}}},'Probar voz'),aud));
+  der.append(cm);
+  const ap=h('div',{class:'card'},h('h3',null,'Aprobación (manual)'),h('p',{class:'mut'},'cargando…'));der.append(ap);
+  api('/api/video/'+id+'/aprobar').then(r=>{
+    ap.replaceChildren(h('h3',null,'Aprobación (manual)'),h('p',null,r.texto),
+      h('p',null,'Comando:'),h('pre',{class:'rev'},r.comando),
+      h('button',{class:'peq',onclick:()=>{try{navigator.clipboard.writeText(r.comando);toast('Comando copiado')}catch(x){toast('Cópialo a mano',true)}}},'Copiar comando'),
+      h('p',{style:'margin-top:10px'},'Textos que exige borrador.aprobar antes de dejarlo en «listos»:'),
+      h('ul',null,r.confirmaciones.map(c=>h('li',null,c))),
+      r.con_sin_verificar||r.con_sin_toque?h('p',{class:'mut'},'Si decides saltarte alguna a propósito: ',r.con_sin_verificar?h('code',null,r.con_sin_verificar+(r.con_sin_toque?' --sin-toque':'')):null):null,
+      h('p',{class:'mut'},'Estado actual: '+r.estado+'. Aprobar copia el video a «listos»; subirlo a YouTube o TikTok lo haces tú.'));
+  }).catch(x=>ap.append(h('p',null,x.message)));
+  der.append(h('div',{class:'card'},h('h3',null,'Archivos'),h('ul',null,Object.entries(a).map(([n,ok])=>h('li',null,ok?h('a',{href:'/api/video/'+id+'/archivo/'+n,target:'_blank'},n):h('span',{class:'mut'},n+' (no existe)'))))));
+}
+
+// ---------------------------------------------------------------- pestaña GUION
+function enlazar(obj,k,el,alCambiar){
+  el.addEventListener('input',()=>{obj[k]=el.value;sucio();(alCambiar||validarLuego)()});return el;
+}
+const validarLuego=debounce(async()=>{
+  if(!S.D)return;const g=S.D.est.guion;
+  const gg={gancho:g.gancho,dato:g.dato,usalo:g.usalo,pantalla:g.pantalla,afirmaciones:g.afirmaciones};
+  if(g.quiz&&g.quiz.opciones&&g.quiz.opciones.length===3)gg.quiz=g.quiz;
+  if(g.alerta)gg.alerta=g.alerta;
+  try{const r=await api('/api/video/'+S.sel+'/validar',{guion:gg,cierre:S.D.est.cierre});S.D.palabras=r.palabras;S.D.problemas=r.problemas;pintarContador()}catch(e){}
+},500);
+function pintarContador(){
+  const el=$('#contador');if(!el)return;const n=S.D.palabras;el.replaceChildren();
+  const col={gancho:'#f0b432',quiz:'#b07cf0',dato:'#6cb4ee',usalo:'#46c878',cierre:'#e87019'};
+  const tope=Math.max(n.max,n.total);
+  el.append(h('div',null,h('b',null,n.total+' palabras'),' de '+n.min+' a '+n.max+' recomendadas ',
+    h('span',{style:'color:'+(n.total<n.min||n.total>n.max?'var(--amb)':'var(--ok)')},n.total<n.min?'(corto)':n.total>n.max?'(largo)':'(en rango)')),
+    h('div',{class:'barraw'},['gancho','quiz','dato','usalo','cierre'].map(k=>h('i',{title:k+': '+n[k],style:'width:'+(100*n[k]/tope)+'%;background:'+col[k]}))),
+    h('small',null,['gancho','quiz','dato','usalo','cierre'].map(k=>k+' '+n[k]).join(' · ')));
+  const p=$('#problemas');p.replaceChildren(...(S.D.problemas||[]).map(x=>h('div',{class:'aviso'},x)));
+}
+function tareaTexto(label,obj,k,{filas=3,ayuda}={}){
+  const cnt=h('small',{class:'mut'},palabras(obj[k])+' palabras');
+  const ta=h('textarea',{rows:filas,value:obj[k]||''});
+  ta.addEventListener('input',()=>{cnt.textContent=palabras(ta.value)+' palabras'});
+  enlazar(obj,k,ta);
+  return h('div',null,h('label',{class:'c'},label+' ',cnt,ayuda?h('span',{class:'mut'},' · '+ayuda):null),ta);
+}
+function tabGuion(P){
+  const D=S.D,e=D.est,g=e.guion;
+  const izq=h('div'),der=h('div',{class:'pega'});
+  P.append(h('div',{class:'dos'},izq,der));
+  izq.append(h('div',{class:'card'},h('h3',null,'Contador'),h('div',{id:'contador'}),h('div',{id:'problemas'})));
+  // aperturas
+  if(Array.isArray(g.aperturas)&&g.aperturas.length){
+    const sel=h('select',null,g.aperturas.map((a,i)=>h('option',{value:i},(a.forma?a.forma+': ':'')+a.frase)));
+    izq.append(h('div',{class:'card'},h('h3',null,'Aperturas sugeridas'),sel,
+      h('p',null,h('button',{onclick:()=>{const a=g.aperturas[sel.value];const partes=g.gancho.split(/(?<=[.!?…])\s+/);partes[0]=a.frase;g.gancho=partes.join(' ');sucio();render();validarLuego()}},'Usar como primera frase del gancho')),
+      h('small',{class:'mut'},'Reemplaza solo la primera frase; la segunda (la promesa) se queda.')));
+  }
+  // alerta
+  const al=h('div',{class:'card'});izq.append(al);
+  (function pintarAlerta(){
+    al.replaceChildren(h('h3',null,'Alerta de apertura'));
+    const inc=h('input',{type:'checkbox',checked:!!g.alerta,onchange:()=>{if(inc.checked)g.alerta=g.alerta||{nivel:'cuidado',titulo:'¡CUIDADO!',frase:''};else delete g.alerta;sucio();pintarAlerta()}});
+    al.append(h('label',null,inc,' Incluir alerta'));
+    if(g.alerta){
+      const nv=h('select',{onchange:()=>{g.alerta.nivel=nv.value;sucio()}},['cuidado','atencion'].map(x=>h('option',{value:x,selected:g.alerta.nivel===x},x)));
+      al.append(h('div',{class:'fila'},h('div',{class:'fijo'},h('label',{class:'c'},'Nivel'),nv),h('div',null,h('label',{class:'c'},'Título (una palabra)'),enlazar(g.alerta,'titulo',h('input',{value:g.alerta.titulo||'',maxLength:16}))),
+        h('div',{style:'flex:3 1 240px'},h('label',{class:'c'},'Frase (máx. 7 palabras)'),enlazar(g.alerta,'frase',h('input',{value:g.alerta.frase||''})))));
+    }
+  })();
+  izq.append(h('div',{class:'card'},h('h3',null,'Texto hablado'),tareaTexto('Gancho',g,'gancho',{ayuda:'9 a 18 palabras; la primera frase, máx. 10'})));
+  // quiz
+  const qz=h('div',{class:'card'});izq.append(qz);
+  (function pintarQuiz(){
+    qz.replaceChildren(h('h3',null,'Quiz'));
+    const inc=h('input',{type:'checkbox',checked:!!g.quiz,onchange:()=>{if(inc.checked)g.quiz=g.quiz||{pregunta:'',opciones:['','',''],correcta:0,explica:''};else delete g.quiz;sucio();pintarQuiz();validarLuego()}});
+    qz.append(h('label',null,inc,' Incluir quiz'));
+    if(g.quiz){const q=g.quiz;if(!Array.isArray(q.opciones))q.opciones=['','',''];
+      qz.append(h('label',{class:'c'},'Pregunta'),enlazar(q,'pregunta',h('input',{value:q.pregunta||''})));
+      q.opciones.forEach((o,i)=>qz.append(h('div',{class:'fila',style:'margin-top:5px'},
+        h('label',{class:'fijo'},h('input',{type:'radio',name:'correcta',checked:q.correcta===i,onchange:()=>{q.correcta=i;sucio()}}),' '+'ABC'[i]+' correcta'),
+        h('div',null,enlazar(q.opciones,i,h('input',{value:o,placeholder:'Opción '+'ABC'[i]}))))));
+      qz.append(h('label',{class:'c'},'Explicación de la respuesta'),enlazar(q,'explica',h('textarea',{rows:2,value:q.explica||''})));
+    }
+  })();
+  izq.append(h('div',{class:'card'},tareaTexto('Dato',g,'dato',{filas:6,ayuda:'48 a 74 palabras'}),tareaTexto('Úsalo así hoy',g,'usalo',{filas:4,ayuda:'24 a 38 palabras'})));
+  // cierre
+  const ci=h('div',{class:'card'});izq.append(ci);
+  const ta=h('textarea',{rows:2,value:e.cierre||''});enlazar(e,'cierre',ta);
+  const selc=h('select',{onchange:()=>{if(selc.value!==''){e.cierre=S.cierres.cierres[selc.value];ta.value=e.cierre;sucio();validarLuego();selc.value=''}}},h('option',{value:''},'Elegir otro final del catálogo…'));
+  ci.append(h('h3',null,'Cierre'),ta,h('label',{class:'c'},'Catálogo de cierres'),selc);
+  (S.cierres?Promise.resolve(S.cierres):api('/api/cierres').then(r=>S.cierres=r)).then(r=>{r.cierres.forEach((c,i)=>selc.append(h('option',{value:i},c.length>90?c.slice(0,90)+'…':c)))}).catch(()=>{});
+  // aviso + pantalla
+  g.pantalla=g.pantalla||{gancho:'',dato:'',usalo:''};
+  izq.append(h('div',{class:'card'},h('h3',null,'Aviso y titulares de pantalla'),h('label',{class:'c'},'Aviso (va en la descripción; en video solo si AVISO_EN_VIDEO)'),enlazar(g,'aviso',h('input',{value:g.aviso||''})),
+    h('div',{class:'fila'},['gancho','dato','usalo'].map(k=>h('div',null,h('label',{class:'c'},'Pantalla · '+k),enlazar(g.pantalla,k,h('input',{value:g.pantalla[k]||''})))))));
+  // afirmaciones
+  const af=h('div',{class:'card'});izq.append(af);
+  function pintarAf(){
+    af.replaceChildren(h('h3',null,'Afirmaciones y citas'),h('p',{class:'mut'},'Cada afirmación debe poder comprobarse con una cita LITERAL de su fuente.'));
+    g.afirmaciones=g.afirmaciones||[];const vi=(e.verificacion||{}).afirmaciones||[];
+    g.afirmaciones.forEach((a,i)=>{
+      const v=vi.length===g.afirmaciones.length?vi[i]:null;
+      const fs=h('select',{onchange:()=>{a.fuente=+fs.value;sucio();S.fte=a.fuente;pintarFuente()}},D.fuentes_texto.map((f,j)=>h('option',{value:j,selected:a.fuente===j},j+' · '+((e.fuentes||[])[j]||{}).nombre+' ('+f.fuerza+')')));
+      af.append(h('div',{class:'card',style:'background:var(--panel2)'},
+        h('div',{class:'fila'},h('b',{class:'fijo'},'#'+(i+1)),v?h('span',{class:'chip',style:'color:'+(v.cita_en_fuente&&!(v.cifras_faltantes||[]).length?'var(--ok)':'var(--mal)')},v.cita_en_fuente?'cita ok':'cita NO está'+((v.cifras_faltantes||[]).length?' · cifras sin respaldo: '+v.cifras_faltantes.join(', '):'')):null,
+          h('button',{class:'peq pel fijo',onclick:()=>{g.afirmaciones.splice(i,1);sucio();pintarAf()}},'Quitar')),
+        h('label',{class:'c'},'Afirmación'),enlazar(a,'texto',h('textarea',{rows:2,value:a.texto||''}),()=>{}),
+        h('div',{class:'fila'},h('div',null,h('label',{class:'c'},'Fuente'),fs)),
+        h('label',{class:'c'},'Cita literal (máx. 25 palabras)'),enlazar(a,'cita',h('textarea',{rows:2,value:a.cita||''}),()=>{}),
+        h('button',{class:'peq',style:'margin-top:6px',onclick:()=>buscarCita(a)},'Buscar cita en la fuente')));
+    });
+    af.append(h('div',{class:'fila'},h('button',{class:'fijo',onclick:()=>{g.afirmaciones.push({texto:'',fuente:S.fte||0,cita:''});sucio();pintarAf()}},'+ Añadir afirmación'),
+      h('button',{class:'fijo',onclick:reverificar},'Re-verificar con lo que ves'),
+      h('button',{class:'fijo',onclick:()=>{const m=h('div',{class:'aviso'},'');}},'')));
+    af.lastChild.lastChild.remove();
+    af.append(h('div',{id:'verif'}));pintarVerif();
+  }
+  function pintarVerif(){
+    const v=$('#verif');if(!v)return;const inf=e.verificacion||{};v.replaceChildren(
+      h('div',{class:'aviso '+(inf.ok?'ok':'mal')},inf.ok?'Verificación limpia':'No verificado: '+(inf.motivo||'revisa cada punto')),
+      (inf.numeros_sin_respaldo||[]).length?h('div',{class:'aviso mal'},'Cifras habladas sin respaldo en las fuentes: '+inf.numeros_sin_respaldo.join(', ')):null,
+      (inf.cifras_accion||[]).length?h('div',{class:'aviso'},'Cifras de la acción sugerida (confirma que sean razonables): '+inf.cifras_accion.join(', ')):null);
+  }
+  async function reverificar(){
+    try{const r=await api('/api/video/'+S.sel+'/verificar',{guion:{gancho:g.gancho,dato:g.dato,usalo:g.usalo,pantalla:g.pantalla,afirmaciones:g.afirmaciones,quiz:g.quiz||null,alerta:g.alerta||null}});
+      e.verificacion=r.verificacion;pintarAf();toast(r.verificacion.ok?'Verificación limpia':'Hay puntos sin respaldo',!r.verificacion.ok)}catch(x){toast(x.message,true)}
+  }
+  S.reverificar=reverificar;S.pintarAf=pintarAf;
+  pintarAf();
+  // fuente manual
+  const tx=h('textarea',{rows:5,placeholder:'Pega aquí el texto de la fuente…'}),ur=h('input',{placeholder:'o una URL https://… (se descarga con las protecciones del canal)'}),fu=h('input',{type:'checkbox'});
+  izq.append(h('div',{class:'card'},h('h3',null,'Añadir una fuente manual'),tx,h('div',{class:'fila',style:'margin-top:6px'},ur,h('label',{class:'fijo'},fu,' es una fuente oficial (fuerte)')),
+    h('button',{style:'margin-top:8px',onclick:async()=>{try{const r=await api('/api/video/'+S.sel+'/fuente',{texto:tx.value,url:ur.value,fuerte:fu.checked});
+      D.fuentes_texto=r.fuentes_texto;e.fuentes=r.fuentes;S.fte=r.indice;tx.value='';ur.value='';toast('Fuente añadida');await reverificar();pintarFuente()}catch(x){toast(x.message,true)}}},'Añadir y re-verificar'),
+    h('p',{class:'mut'},'Si no pones URL, el texto se marca como débil salvo que marques «oficial». Los temas de salud, dinero o legales exigen al menos una fuente fuerte.')));
+  // panel fuentes
+  der.append(h('div',{class:'card'},h('h3',null,'Texto de la fuente'),h('div',{id:'fte'})));
+  pintarFuente();pintarContador();
+}
+function pintarFuente(){
+  const box=$('#fte');if(!box)return;const D=S.D;box.replaceChildren();
+  if(!D.fuentes_texto.length){box.append(h('p',{class:'mut'},'Este video no tiene fuentes descargadas (guion NO VERIFICADO). Añade una abajo.'));return}
+  if(S.fte>=D.fuentes_texto.length)S.fte=0;
+  const f=D.fuentes_texto[S.fte];
+  const sel=h('select',{onchange:()=>{S.fte=+sel.value;S.marca=null;pintarFuente()}},D.fuentes_texto.map((x,j)=>h('option',{value:j,selected:j===S.fte},j+' · '+((D.est.fuentes||[])[j]||{}).nombre+' ('+x.fuerza+')')));
+  const bus=h('input',{placeholder:'Buscar en este texto…'});
+  const pre=h('div',{class:'fuente'});
+  const pintar=(ini,fin)=>{pre.replaceChildren();if(ini==null){pre.append(f.texto);return}
+    const m=h('mark',null,f.texto.slice(ini,fin));pre.append(f.texto.slice(0,ini),m,f.texto.slice(fin));m.scrollIntoView({block:'center'})};
+  bus.addEventListener('input',()=>{const q=bus.value.trim();if(q.length<3){pintar();return}const i=f.texto.toLowerCase().indexOf(q.toLowerCase());i<0?pintar():pintar(i,i+q.length)});
+  box.append(sel,h('div',{class:'mut',style:'font-size:12px;margin:4px 0'},f.url+' · '+f.texto.length+' caracteres'),bus,h('div',{style:'height:6px'}),pre);
+  const mk=S.marca;if(mk&&mk.fuente===S.fte&&mk.inicio!=null)pintar(mk.inicio,mk.fin);else pintar();
+}
+async function buscarCita(a){
+  try{const r=await api('/api/video/'+S.sel+'/buscar_cita',{fuente:a.fuente,cita:a.cita});
+    S.fte=a.fuente;S.marca={fuente:a.fuente,inicio:r.inicio,fin:r.fin};pintarFuente();
+    toast(r.literal?'La cita aparece LITERAL en la fuente (resaltada).':r.respaldada?'No es literal, pero el verificador la daría por respaldada (casi todas las palabras están). Mejor cópiala exacta.':'La cita NO aparece en esa fuente.',!r.literal&&!r.respaldada)}catch(x){toast(x.message,true)}
+}
+
+// ---------------------------------------------------------------- guardar
+$('#btnGuardar').onclick=async()=>{
+  if(!S.D)return;const btn=$('#btnGuardar');btn.disabled=true;
+  try{const r=await api('/api/video/'+S.sel+'/guardar',{guion:S.D.est.guion,cierre:S.D.est.cierre,toque_humano:$('#toque').checked});
+    S.D.est.guion=r.guion;S.D.est.cierre=r.cierre;S.D.est.verificacion=r.verificacion;S.D.est.editado=r.editado;S.D.palabras=r.palabras;S.D.problemas=r.problemas;
+    sucio(false);cargarLista();render();
+    toast(r.avisos.length?'Guardado con avisos: '+r.avisos.join(' '):'Guardado. Para ver el cambio en el video usa «Rehacer todo».',r.avisos.length>0);
+  }catch(x){toast(x.message,true);sucio(true)}
+};
+
+// ---------------------------------------------------------------- pestaña ESCENAS
+const PLANTILLA={icono:{icono:'hexagono',titulo:'Título',detalle:''},flujo:{titulo:'',items:[{icono:'hexagono',texto:'Origen',via:'',color:''},{icono:'hexagono',texto:'Destino',via:'',color:''}]},
+  hub:{icono:'hexagono',titulo:'Centro',items:[{icono:'hexagono',texto:'Uno'},{icono:'hexagono',texto:'Dos'}]},
+  anatomia:{icono:'telefono',titulo:'Objeto',items:[{texto:'Parte A',x:0.3,y:0.4},{texto:'Parte B',x:0.7,y:0.6}]},
+  proceso:{titulo:'',items:[{icono:'hexagono',texto:'Paso uno'},{icono:'hexagono',texto:'Paso dos'},{icono:'hexagono',texto:'Paso tres'}]},
+  cifra:{titulo:'150 min',detalle:'qué mide'},barras:{titulo:'unidad',items:[{texto:'A',valor:10},{texto:'B',valor:20}]},
+  lista:{titulo:'',items:['Punto uno','Punto dos']},pasos:{titulo:'',items:['Primer paso','Segundo paso']},comparar:{titulo:'',items:['Lo que se cree','Lo que dice la fuente']},
+  foto:{busqueda:'',titulo:''},maqueta:{modelo:'navegador',url:'https://pago.tienda-ejemplo.com/carrito',pagina:'Tienda Ejemplo',seguro:true,foco:[{parte:'candado',texto:'Mira el candado'}]},
+  linea_tiempo:{titulo:'',items:[{fecha:'2020',texto:'Hecho uno'},{fecha:'2021',texto:'Hecho dos'}]},mapa:{region:'mundo',titulo:'',items:[{pais:'Colombia',grupo:0,texto:''}],leyenda:[],flechas:[]},
+  ejemplo:{personaje:'Ana',reaccion:'duda',icono:'telefono',texto:'Lo que recibe o lee',titulo:'Qué demuestra'},
+  vineta:{personaje:'Ana',titulo:'Imagina a Ana',items:[{icono:'telefono',texto:'Le llega algo',reaccion:'duda'},{icono:'escudo',texto:'Lo revisa',reaccion:'ok'}]},ilustracion:{objeto:'multímetro',etiquetas:['Pantalla','Selector','Punta roja']}};
+function nuevaEscena(tipo,sec,ancla,previa){
+  const base={sec:sec||'dato',ancla:ancla||'',tipo,icono:'',titulo:'',detalle:'',efecto:'',color:'',busqueda:'',items:[]};
+  const e=Object.assign(base,clone(PLANTILLA[tipo]||{}));
+  if(previa)for(const k of['titulo','detalle','icono'])if(previa[k]&&!PLANTILLA[tipo][k]!==undefined&&PLANTILLA[tipo][k]!==undefined)e[k]=previa[k];
+  return e;
+}
+function etiquetaEscena(e){const it=(e.items||[])[0];return[e.titulo,e.texto,e.objeto,e.detalle,e.pregunta,typeof it==='string'?it:it&&(it.texto||it.pais),e.url].find(x=>x)||''}
+
+async function tabEscenas(P){
+  if(!S.ESQ)S.ESQ=await api('/api/esquema');
+  if(S.tab!=='escenas')return;
+  const g=S.D.est.guion;g.escenas=g.escenas||[];if(S.esc>=g.escenas.length)S.esc=Math.max(0,g.escenas.length-1);
+  const lista=h('div'),edit=h('div'),prev=h('div',{class:'pega'});
+  P.append(h('div',{class:'tres'},h('div',null,lista),edit,prev));
+  let virtual=null,urlPrev=null,t=1.0,dur=4.0;
+  const imgp=h('img',{class:'vista',alt:'vista previa'}),msg=h('div',{class:'mut',style:'font-size:13px;margin-top:6px'}),
+    sl=h('input',{type:'range',min:0,max:dur,step:0.05,value:t}),dr=h('input',{type:'number',min:0.5,max:30,step:0.5,value:dur}),tl=h('b',null,'1.0 s');
+  const refrescar=debounce(async()=>{
+    const e=virtual||g.escenas[S.esc];if(!e){imgp.removeAttribute('src');return}
+    msg.textContent='dibujando…';
+    try{const b=await api('/api/escena/vista',{escena:e,t:+sl.value,dur:+dr.value,ancho:540});
+      if(urlPrev)URL.revokeObjectURL(urlPrev);urlPrev=URL.createObjectURL(b);imgp.src=urlPrev;msg.textContent=''}catch(x){msg.textContent=x.message}
+  },350);
+  sl.oninput=()=>{tl.textContent=(+sl.value).toFixed(2)+' s';refrescar()};
+  dr.onchange=()=>{sl.max=dr.value;if(+sl.value>+dr.value)sl.value=dr.value;sl.oninput()};
+  prev.append(h('div',{class:'card'},h('h3',null,'Vista previa real'),imgp,msg,h('div',{class:'fila',style:'margin-top:8px'},h('div',null,h('label',{class:'c'},'Instante t: ',tl),sl),h('div',{class:'fijo',style:'width:90px'},h('label',{class:'c'},'Duración'),dr)),
+    h('p',{class:'mut',style:'font-size:12px'},'Es el mismo dibujo que usa el video (sin orbe ni subtítulos), en el segundo t de una escena que dura lo indicado.'),
+    h('div',{class:'fila'},
+      h('button',{class:'peq',onclick:()=>{const a=g.alerta;if(!a){toast('El guion no tiene alerta',true);return}virtual={sec:'gancho',ancla:'',tipo:'alerta',hook:true,nivel:a.nivel,titulo:a.titulo,frase:a.frase,icono:'',detalle:'',items:[],busqueda:'',efecto:''};refrescar()}},'Ver alerta'),
+      h('button',{class:'peq',onclick:()=>{const q=g.quiz;if(!q){toast('El guion no tiene quiz',true);return}virtual={sec:'quiz',ancla:'',tipo:'pregunta',pregunta:q.pregunta,opciones:q.opciones,correcta:q.correcta,icono:'',titulo:'',detalle:'',items:[],busqueda:'',efecto:''};dr.value=18;dr.onchange();sl.value=1;sl.oninput();refrescar()}},'Ver quiz'))));
+  function pintarLista(){
+    lista.replaceChildren(h('h3',null,'Escenas ('+g.escenas.length+')'),
+      h('p',{class:'mut',style:'font-size:12px'},'El orden dentro de cada sección es el orden en pantalla. La alerta, el quiz y el cierre los agrega el sistema.'));
+    g.escenas.forEach((e,i)=>{
+      const mv=(d)=>{const j=i+d;if(j<0||j>=g.escenas.length)return;[g.escenas[i],g.escenas[j]]=[g.escenas[j],g.escenas[i]];S.esc=j;virtual=null;sucio();pintarLista();pintarEditor();refrescar()};
+      lista.append(h('div',{class:'escena'+(i===S.esc?' sel':''),onclick:ev=>{if(ev.target.tagName==='BUTTON')return;virtual=null;S.esc=i;pintarLista();pintarEditor();refrescar()}},
+        h('span',{class:'n'},i+1),h('div',{class:'l'},h('b',{class:'sec-'+e.sec},e.sec[0].toUpperCase()+' '),h('span',{class:'mut'},e.tipo+' · '),etiquetaEscena(e)),
+        h('div',{class:'acc'},h('button',{class:'peq',title:'subir',onclick:()=>mv(-1)},'↑'),h('button',{class:'peq',title:'bajar',onclick:()=>mv(1)},'↓'),
+          h('button',{class:'peq',title:'duplicar',onclick:()=>{g.escenas.splice(i+1,0,clone(e));S.esc=i+1;sucio();pintarLista();pintarEditor()}},'⧉'),
+          h('button',{class:'peq pel',title:'borrar',onclick:()=>{if(!confirm('¿Borrar esta escena?'))return;g.escenas.splice(i,1);S.esc=Math.max(0,Math.min(S.esc,g.escenas.length-1));sucio();pintarLista();pintarEditor();refrescar()}},'✕'))));
+    });
+    const ts=h('select',null,Object.keys(S.ESQ.tipos).map(k=>h('option',{value:k},k))),ss=h('select',null,S.ESQ.secs.map(k=>h('option',{value:k,selected:k==='dato'},k)));
+    lista.append(h('div',{class:'card',style:'margin-top:10px'},h('b',null,'Añadir escena'),h('div',{class:'fila'},ts,ss),
+      h('button',{style:'margin-top:6px',onclick:()=>{const e=nuevaEscena(ts.value,ss.value);const idx=g.escenas.reduce((a,x,i)=>x.sec===ss.value?i+1:a,g.escenas.length);g.escenas.splice(idx,0,e);S.esc=idx;sucio();pintarLista();pintarEditor();refrescar()}},'+ Añadir')));
+  }
+  function pintarEditor(){
+    edit.replaceChildren();const e=g.escenas[S.esc];
+    if(!e){edit.append(h('div',{class:'card'},'No hay escenas. Añade una.'));return}
+    const cambio=()=>{sucio();pintarListaSuave();refrescar()};
+    const sch=S.ESQ.tipos[e.tipo]||{campos:[]};
+    const ts=h('select',{onchange:()=>{const n=nuevaEscena(ts.value,e.sec,e.ancla,e);g.escenas[S.esc]=n;sucio();pintarLista();pintarEditor();refrescar()}},Object.keys(S.ESQ.tipos).map(k=>h('option',{value:k,selected:k===e.tipo},k)));
+    const ss=h('select',{onchange:()=>{e.sec=ss.value;cambio();pintarLista()}},S.ESQ.secs.map(k=>h('option',{value:k,selected:k===e.sec},k)));
+    edit.append(h('div',{class:'card'},h('h3',null,'Escena '+(S.esc+1)+' · '+e.tipo),h('p',{class:'mut'},sch.info||''),
+      h('div',{class:'fila'},h('div',null,h('label',{class:'c'},'Tipo'),ts),h('div',null,h('label',{class:'c'},'Sección'),ss),
+        h('div',{style:'flex:2 1 200px'},h('label',{class:'c'},'Ancla (2-3 palabras EXACTAS del texto hablado)'),campoE(e,{k:'ancla',t:'text'},cambio))),
+      sch.campos.map(c=>h('div',null,h('label',{class:'c'},c.k),campoE(e,c,cambio))),
+      (sch.listas||[]).map(l=>listaE(e,l,cambio))));
+    const ta=h('textarea',{rows:10,value:JSON.stringify(e,null,1),style:'font-family:ui-monospace,monospace;font-size:12px'});
+    edit.append(h('details',{class:'card'},h('summary',null,'JSON avanzado'),ta,h('div',{class:'fila',style:'margin-top:6px'},h('button',{class:'fijo',onclick:()=>{
+      try{const n=JSON.parse(ta.value);if(typeof n!=='object'||Array.isArray(n))throw new Error('Debe ser un objeto');if(!S.ESQ.secs.includes(n.sec))throw new Error('sec debe ser gancho, dato o usalo');
+        if(!S.ESQ.tipos[n.tipo])throw new Error('tipo desconocido: '+n.tipo);g.escenas[S.esc]=n;sucio();pintarLista();pintarEditor();refrescar();toast('JSON aplicado')}catch(x){toast('JSON no válido: '+x.message,true)}}},'Aplicar JSON'))));
+  }
+  const pintarListaSuave=debounce(pintarLista,250);
+  function campoE(e,c,cambio){
+    if(c.t==='sel')return h('select',{onchange:ev=>{e[c.k]=ev.target.value;cambio()}},c.op.map(o=>h('option',{value:o,selected:(e[c.k]||'')===o},o||'(ninguno)')));
+    if(c.t==='bool')return h('input',{type:'checkbox',checked:!!e[c.k],onchange:ev=>{e[c.k]=ev.target.checked;cambio()}});
+    if(c.t==='icon')return selIcono(e,c.k,cambio,e.color);
+    if(c.t==='num')return h('input',{type:'number',step:c.paso||1,value:e[c.k]??'',oninput:ev=>{e[c.k]=ev.target.value===''?'':parseFloat(ev.target.value);cambio()}});
+    return h('input',{value:e[c.k]??'',oninput:ev=>{e[c.k]=ev.target.value;cambio()}});
+  }
+  function listaE(e,l,cambio){
+    const box=h('div',{class:'card',style:'background:var(--panel2)'});
+    function pintar(){
+      box.replaceChildren();e[l.k]=Array.isArray(e[l.k])?e[l.k]:[];const arr=e[l.k];
+      box.append(h('b',null,l.k+' '),h('small',{class:'mut'},'(máx. '+l.max+')'));
+      if(l.t==='str'){
+        const ta=h('textarea',{rows:Math.max(3,arr.length+1),value:arr.join('\n'),placeholder:'uno por línea',oninput:ev=>{e[l.k]=ev.target.value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,l.max);cambio()}});
+        box.append(ta);return;
+      }
+      arr.forEach((it,i)=>{
+        const mv=d=>{const j=i+d;if(j<0||j>=arr.length)return;[arr[i],arr[j]]=[arr[j],arr[i]];cambio();pintar()};
+        box.append(h('div',{class:'forma'},...l.cols.map(c=>h('label',{class:c.t==='icon'||c.k==='texto'?'w':''},c.k,campoE(it,c,cambio))),
+          h('div',{class:'acc'},h('button',{class:'peq',onclick:()=>mv(-1)},'↑'),h('button',{class:'peq',onclick:()=>mv(1)},'↓'),h('button',{class:'peq pel',onclick:()=>{arr.splice(i,1);cambio();pintar()}},'✕'))));
+      });
+      if(arr.length<l.max)box.append(h('button',{class:'peq',onclick:()=>{const n={};l.cols.forEach(c=>n[c.k]=c.t==='num'?0:(c.t==='sel'?(c.op[0]):(c.t==='icon'?'hexagono':'')));arr.push(n);cambio();pintar()}},'+ Añadir fila'));
+    }
+    pintar();return box;
+  }
+  pintarLista();pintarEditor();refrescar();
+}
+function selIcono(obj,k,cambio,tono){
+  const img=h('img',{class:'ico',src:'/api/icono/'+(S.ESQ.iconos.includes(obj[k])?obj[k]:'hexagono')+'.png?tono='+(tono||'')});
+  const inp=h('input',{value:obj[k]??'',list:'listaIconos',placeholder:'icono',oninput:()=>{obj[k]=inp.value;if(S.ESQ.iconos.includes(inp.value)){img.src='/api/icono/'+inp.value+'.png?tono='+(tono||'')}cambio()}});
+  if(!$('#listaIconos'))document.body.append(h('datalist',{id:'listaIconos'},S.ESQ.iconos.map(n=>h('option',{value:n}))));
+  const abrir=()=>{
+    const bus=h('input',{placeholder:'buscar icono…'}),rej=h('div',{class:'rejilla'});
+    const pinta=()=>{rej.replaceChildren(...S.ESQ.iconos.filter(n=>n.includes(bus.value.toLowerCase())).map(n=>h('button',{title:n,onclick:()=>{obj[k]=n;inp.value=n;img.src='/api/icono/'+n+'.png?tono='+(tono||'');m.remove();cambio()}},h('img',{loading:'lazy',src:'/api/icono/'+n+'.png?tono='+(tono||'')}),n)))};
+    bus.oninput=pinta;pinta();
+    const m=h('div',{class:'modal',onclick:ev=>{if(ev.target===m)m.remove()}},h('div',null,h('h3',null,'Elegir icono'),bus,h('div',{style:'height:8px'}),rej,h('p',null,h('button',{onclick:()=>m.remove()},'Cerrar'))));
+    $('#modales').append(m);bus.focus();
+  };
+  return h('div',{style:'display:flex;gap:6px;align-items:center'},h('button',{class:'peq',style:'padding:0;border:0;background:none',onclick:abrir,title:'Elegir icono'},img),inp);
+}
+
+// ---------------------------------------------------------------- pestaña ILUSTRACIONES
+const FORMAS={rr:['x','y','w','h','r'],o:['x','y','rx','ry'],l:['x1','y1','x2','y2'],p:[],a:['x','y','rx','ry','a0','a1'],txt:['x','y','s']};
+async function tabIlus(P){
+  const L=S.ilus;
+  if(!L.lista.length){try{const r=await api('/api/ilustraciones');L.lista=r.lista;L.paleta=r.paleta}catch(x){toast(x.message,true);return}}
+  if(S.tab!=='ilus')return;
+  const izq=h('div'),cen=h('div'),der=h('div',{class:'pega'});
+  P.append(h('div',{class:'tres'},izq,cen,der));
+  izq.append(h('h3',null,'Biblioteca ('+L.lista.length+')'),h('button',{class:'pri',style:'width:100%',onclick:()=>{
+      if(L.sucia&&!confirm('Hay cambios sin guardar en la ilustración. ¿Descartarlos?'))return;
+      L.clave=null;L.vista='exterior';L.I={objeto:'',alias:[],formas:[{t:'rr',x:25,y:30,w:50,h:40,r:4,c:'gris'},{t:'o',x:50,y:50,rx:10,ry:10,c:'naranja'},{t:'rr',x:30,y:35,w:12,h:8,r:2,c:'negro'},{t:'rr',x:58,y:35,w:12,h:8,r:2,c:'negro'},{t:'l',x1:30,y1:65,x2:70,y2:65,g:2,c:'blanco'}],etiquetas:[],interior:null,propia:false};L.sucia=true;render()}},'+ Nueva ilustración'),
+    ...L.lista.map(it=>h('button',{class:'vid'+(it.clave===L.clave?' sel':''),onclick:async()=>{
+      if(L.sucia&&!confirm('Hay cambios sin guardar en la ilustración. ¿Descartarlos?'))return;
+      try{L.I=await api('/api/ilustracion/'+it.clave);L.clave=it.clave;L.vista='exterior';L.sucia=false;L.colocando=null;render()}catch(x){toast(x.message,true)}}},
+      h('div',{class:'t'},it.objeto),h('span',{class:'chip'},it.propia?'tuya':'incluida'),it.interior?h('span',{class:'chip'},'con interior'):null)));
+  if(!L.I){cen.append(h('div',{class:'card'},'Elige una ilustración de la biblioteca o crea una nueva.'));return}
+  const I=L.I;
+  const cur=()=>L.vista==='interior'?I.interior:I;
+  const sc=()=>{L.sucia=true;vistaPrevia()};
+  const nombre=h('input',{value:I.objeto||'',oninput:()=>{I.objeto=nombre.value;L.sucia=true}}),alias=h('input',{value:(I.alias||[]).join(', '),oninput:()=>{I.alias=alias.value.split(',').map(x=>x.trim()).filter(Boolean);L.sucia=true}});
+  cen.append(h('div',{class:'card'},h('div',{class:'fila'},h('div',null,h('label',{class:'c'},'Objeto (nombre)'),nombre),h('div',null,h('label',{class:'c'},'Alias (separados por coma)'),alias)),
+    h('div',{class:'fila',style:'margin-top:10px'},
+      h('button',{class:'pri fijo',onclick:guardarIlus},'Guardar'),
+      h('button',{class:'fijo',onclick:dibujarGroq},'Dibujar con Groq'),
+      h('button',{class:L.vista==='exterior'?'pri fijo':'fijo',onclick:()=>{L.vista='exterior';L.colocando=null;render()}},'Exterior'),
+      I.interior?h('button',{class:L.vista==='interior'?'pri fijo':'fijo',onclick:()=>{L.vista='interior';L.colocando=null;render()}},'Interior'):h('button',{class:'fijo',onclick:()=>{I.interior={formas:clone(I.formas),etiquetas:[]};L.vista='interior';L.sucia=true;render()}},'+ Interior'),
+      I.interior&&L.vista==='interior'?h('button',{class:'fijo pel',onclick:()=>{if(confirm('¿Quitar la vista interior?')){I.interior=null;L.vista='exterior';L.sucia=true;render()}}},'Quitar interior'):null),
+    h('p',{class:'mut',style:'font-size:12px'},'«Dibujar con Groq» pide un dibujo nuevo con el nombre y las etiquetas actuales y lo guarda en tu carpeta (necesita clave de Groq e internet). El video usa la vista exterior; el interior se guarda en el archivo para uso futuro.')));
+  const fo=h('div',{class:'card'}),et=h('div',{class:'card'});cen.append(fo,et);
+  function pintarFormas(){
+    const C=cur();fo.replaceChildren(h('h3',null,'Formas ('+C.formas.length+', de atrás hacia adelante)'));
+    C.formas.forEach((f,i)=>{
+      const num=(k)=>h('label',null,k,h('input',{type:'number',step:'any',value:f[k]??'',oninput:ev=>{f[k]=ev.target.value===''?0:parseFloat(ev.target.value);sc()}}));
+      const mv=d=>{const j=i+d;if(j<0||j>=C.formas.length)return;[C.formas[i],C.formas[j]]=[C.formas[j],C.formas[i]];sc();pintarFormas()};
+      const ts=h('select',{onchange:()=>{f.t=ts.value;for(const k of FORMAS[f.t])if(f[k]===undefined)f[k]=k==='a1'?180:10;if(f.t==='p'&&!f.pts)f.pts=[[20,20],[80,20],[50,80]];if(f.t==='txt'&&!f.v)f.v='A';sc();pintarFormas()}},Object.keys(FORMAS).map(k=>h('option',{value:k,selected:f.t===k},k)));
+      const col=(k,tit)=>h('label',{class:'w'},tit,h('input',{list:'paleta',value:typeof f[k]==='string'?f[k]:(Array.isArray(f[k])?'#'+f[k].map(v=>(+v).toString(16).padStart(2,'0')).join(''):''),oninput:ev=>{if(ev.target.value)f[k]=ev.target.value;else delete f[k];sc()}}));
+      fo.append(h('div',{class:'forma'},h('label',null,'#'+(i+1),ts),...FORMAS[f.t].map(num),
+        f.t==='p'?h('label',{class:'w',style:'width:230px'},'puntos x,y x,y …',h('input',{value:(f.pts||[]).map(p=>p.join(',')).join(' '),oninput:ev=>{f.pts=ev.target.value.trim().split(/\s+/).map(s=>s.split(',').map(parseFloat)).filter(p=>p.length===2&&p.every(v=>!isNaN(v)));sc()}})):null,
+        f.t==='txt'?h('label',{class:'w'},'texto',h('input',{value:f.v||'',maxLength:24,oninput:ev=>{f.v=ev.target.value;sc()}})):null,
+        col('c','relleno'),col('b','borde'),num('g'),h('label',null,'al',h('input',{type:'number',step:0.1,min:0,max:1,value:f.al??1,oninput:ev=>{f.al=parseFloat(ev.target.value);sc()}})),
+        h('div',{class:'acc'},h('button',{class:'peq',onclick:()=>mv(-1)},'↑'),h('button',{class:'peq',onclick:()=>mv(1)},'↓'),h('button',{class:'peq',title:'duplicar',onclick:()=>{C.formas.splice(i+1,0,clone(f));sc();pintarFormas()}},'⧉'),h('button',{class:'peq pel',onclick:()=>{C.formas.splice(i,1);sc();pintarFormas()}},'✕'))));
+    });
+    fo.append(h('button',{class:'peq',onclick:()=>{C.formas.push({t:'rr',x:40,y:40,w:20,h:20,r:3,c:'gris_claro'});sc();pintarFormas()}},'+ Añadir forma'),
+      h('datalist',{id:'paleta'},(L.paleta||[]).map(n=>h('option',{value:n}))));
+  }
+  function pintarEtiquetas(){
+    const C=cur();C.etiquetas=C.etiquetas||[];
+    et.replaceChildren(h('h3',null,'Etiquetas (partes rotuladas)'),h('p',{class:'mut',style:'font-size:12px'},'Pulsa «ubicar» y haz clic sobre la vista previa para fijar el punto exacto de la parte.'));
+    C.etiquetas.forEach((e,i)=>et.append(h('div',{class:'forma'},h('label',{class:'w',style:'width:170px'},'texto',h('input',{value:e.texto||'',maxLength:30,oninput:ev=>{e.texto=ev.target.value;sc()}})),
+      h('label',null,'x',h('input',{type:'number',step:0.5,value:e.x,oninput:ev=>{e.x=parseFloat(ev.target.value)||0;sc()}})),h('label',null,'y',h('input',{type:'number',step:0.5,value:e.y,oninput:ev=>{e.y=parseFloat(ev.target.value)||0;sc()}})),
+      h('button',{class:'peq'+(L.colocando===i?' pri':''),onclick:()=>{L.colocando=L.colocando===i?null:i;pintarEtiquetas();pintarPuntos()}},L.colocando===i?'haz clic en el dibujo…':'ubicar'),
+      h('button',{class:'peq pel',onclick:()=>{C.etiquetas.splice(i,1);L.colocando=null;sc();pintarEtiquetas()}},'✕'))));
+    if(C.etiquetas.length<6)et.append(h('button',{class:'peq',onclick:()=>{C.etiquetas.push({texto:'Parte',x:50,y:50});sc();pintarEtiquetas()}},'+ Añadir etiqueta'));
+  }
+  const caja=h('div',{class:'ilusbox'}),imgI=h('img',{alt:'vista previa'}),msgI=h('div',{class:'mut',style:'font-size:13px;margin-top:6px'});
+  caja.append(imgI);
+  caja.onclick=ev=>{if(L.colocando==null)return;const r=caja.getBoundingClientRect();const e=cur().etiquetas[L.colocando];
+    e.x=Math.round((ev.clientX-r.left)/r.width*1000)/10;e.y=Math.round((ev.clientY-r.top)/r.height*1000)/10;L.colocando=null;L.sucia=true;pintarEtiquetas();pintarPuntos();vistaPrevia()};
+  der.append(h('div',{class:'card'},h('h3',null,'Vista previa · '+L.vista),caja,msgI));
+  function pintarPuntos(){
+    caja.classList.toggle('colocar',L.colocando!=null);
+    caja.querySelectorAll('.punto').forEach(p=>p.remove());
+    (cur().etiquetas||[]).forEach(e=>caja.append(h('div',{class:'punto',style:'left:'+e.x+'%;top:'+e.y+'%'},h('span',null,e.texto))));
+  }
+  let url=null;
+  const vistaPrevia=debounce(async()=>{
+    const C=cur();pintarPuntos();
+    try{const b=await api('/api/ilustracion/vista',{formas:C.formas,etiquetas:C.etiquetas||[],objeto:I.objeto});if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(b);imgI.src=url;msgI.textContent=''}catch(x){msgI.textContent=x.message}
+  },300);
+  async function guardarIlus(){
+    try{const r=await api('/api/ilustracion/guardar',{objeto:I.objeto,alias:I.alias,formas:I.formas,etiquetas:I.etiquetas||[],interior:I.interior});
+      L.sucia=false;const rl=await api('/api/ilustraciones');L.lista=rl.lista;L.clave=r.clave;toast('Guardada en tu carpeta: '+r.ruta);render()}catch(x){toast(x.message,true)}
+  }
+  async function dibujarGroq(){
+    if(!I.objeto.trim()){toast('Escribe primero el nombre del objeto.',true);return}
+    if(!confirm('Groq dibujará «'+I.objeto+'» y reemplazará el guardado con ese nombre (los cambios sin guardar se pierden). ¿Seguir?'))return;
+    try{const r=await api('/api/ilustracion/dibujar',{objeto:I.objeto,partes:(I.etiquetas||[]).map(e=>e.texto)});
+      seguir(r.tarea,async f=>{if(f.estado==='listo'){const rl=await api('/api/ilustraciones');L.lista=rl.lista;L.I=await api('/api/ilustracion/'+f.resultado.clave);L.clave=f.resultado.clave;L.sucia=false;if(S.tab==='ilus')render()}})}catch(x){toast(x.message,true)}
+  }
+  pintarFormas();pintarEtiquetas();vistaPrevia();
+}
+
+// ---------------------------------------------------------------- pestaña AJUSTES
+const AY={VOZ_ROBOT:'Efecto de voz robot (suave, medio, fuerte o vacío)',VOZ_RITMO_BASE:'Ritmo base de la voz (% sobre lo normal)',PAUSA_FRASE:'Respiro entre frases (s)',PAUSAS:'Silencio tras cada sección (s)',VOZ_TANDAS:'Juntar frases en tandas',MUSICA:'Música de fondo',MUSICA_VOL:'Volumen de la música (0–1)',SFX:'Sonidos en cada cambio de escena',SFX_VOL:'Volumen de los sonidos (0–1)',QUIZ:'Incluir quiz en los videos nuevos',ALERTA:'Abrir con alerta en los videos nuevos',AVISO_EN_VIDEO:'Mostrar el aviso en pantalla',SERIE:'Nombre de la serie',SERIE_PANTALLA:'Nombre de la serie en pantalla',MARCA_SUB:'Línea bajo el nombre del canal',DUR_MAX:'Duración máxima (s)'};
+async function tabAjustes(P){
+  let A;try{A=await api('/api/ajustes')}catch(x){toast(x.message,true);return}
+  if(S.tab!=='ajustes')return;
+  const val=clone(A.actuales),c=h('div',{class:'card'});
+  P.append(h('h2',null,'Ajustes del canal'),h('p',{class:'mut'},'Se guardan en '+A.archivo+' y se aplican sobre config.py al importarlo. Valen para el estudio desde ya y para todo el canal en el próximo arranque. Los cambios afectan a los videos que se (re)hagan después: no tocan los videos ya montados.'),c);
+  for(const k of Object.keys(val)){
+    const v=val[k],d=A.defecto[k];let campo;
+    if(typeof d==='boolean')campo=h('input',{type:'checkbox',checked:v,onchange:ev=>val[k]=ev.target.checked});
+    else if(k==='VOZ_ROBOT')campo=h('select',{onchange:ev=>val[k]=ev.target.value},['','suave','medio','fuerte'].map(o=>h('option',{value:o,selected:v===o},o||'(sin efecto)')));
+    else if(typeof d==='number'){const r=A.rangos[k];campo=h('input',{type:'number',step:Number.isInteger(d)&&k!=='DUR_MAX'?1:0.01,min:r?r[0]:null,max:r?r[1]:null,value:v,oninput:ev=>val[k]=ev.target.value===''?v:parseFloat(ev.target.value)})}
+    else if(typeof d==='object')campo=h('div',{class:'fila'},Object.keys(v).map(s=>h('div',null,h('label',{class:'c'},s),h('input',{type:'number',step:0.01,min:0,max:5,value:v[s],oninput:ev=>val[k][s]=parseFloat(ev.target.value)||0}))));
+    else campo=h('input',{value:v,maxLength:80,oninput:ev=>val[k]=ev.target.value});
+    c.append(h('div',{style:'margin:10px 0'},h('label',{class:typeof d==='boolean'?'':'c'},typeof d==='boolean'?[campo,' '+AY[k]]:AY[k]),typeof d==='boolean'?null:campo,
+      h('small',{class:'mut'},k+' · por defecto: '+JSON.stringify(d)+(k in A.guardados?' · guardado: '+JSON.stringify(A.guardados[k]):''))));
+  }
+  const quitar=[];
+  P.append(h('div',{class:'fila'},h('button',{class:'pri fijo',onclick:async()=>{
+    try{const cambios={};for(const k of Object.keys(val))if(JSON.stringify(val[k])!==JSON.stringify(A.actuales[k]))cambios[k]=val[k];
+      const r=await api('/api/ajustes',{valores:cambios,quitar:quitar});toast(r.rechazados.length?'No se aceptaron: '+r.rechazados.join(', '):'Ajustes guardados',r.rechazados.length>0);render()}catch(x){toast(x.message,true)}}},'Guardar ajustes'),
+    h('button',{class:'fijo',onclick:async()=>{if(!confirm('¿Volver a los valores de config.py? (se quita lo guardado)'))return;
+      try{await api('/api/ajustes',{valores:{},quitar:Object.keys(A.guardados)});toast('Restablecido');render()}catch(x){toast(x.message,true)}}},'Restablecer todo')));
+}
+
+// ---------------------------------------------------------------- arranque
+(async()=>{
+  try{S.ESQ=await api('/api/esquema')}catch(e){}
+  await cargarLista();render();
+  if(S.videos.length)elegir(S.videos[S.videos.length-1].id,true);
+})();
+</script>
+</body>
+</html>

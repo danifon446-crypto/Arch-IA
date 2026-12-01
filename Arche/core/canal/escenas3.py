@@ -63,7 +63,7 @@ def alerta(f, e, tl):
     tem = 14 * math.exp(-tl * 5) * math.sin(tl * 70)
     brillo(f, CX, 560, 520, 0.55 + 0.25 * pulso, tono)
     ondas(f, CX, 560, tl, 240, 560, tono)
-    pegar_icono(f, "alerta", CX + tem, 560, 520, a, k, tono)
+    pegar_icono(f, "alerta", CX + tem, 560, 520, a, k, "")
     # titular enorme que cae con rebote
     ta = suave((tl - 0.22) / 0.14)
     pegar(f, capa_texto(titulo, 170, col, 960, 1, 90, 12), CX + tem * 0.5, 925, ta, 1.0 + 0.7 * (1 - suave((tl - 0.22) / 0.22)))

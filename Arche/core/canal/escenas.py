@@ -521,6 +521,10 @@ def dibujar(e, tl, fondo, nivel=0.0, dur=5.0, i_escena=0):
     if tipo == "vineta":
         escenas3.vineta(fondo, e, tl, dur)
         return fondo
+    if tipo == "ilustracion" and e.get("dibujo"):
+        from . import ilustra
+        ilustra.escena(fondo, e, tl, dur)
+        return fondo
     if tipo in ("maqueta", "linea_tiempo", "mapa", "ejemplo"):
         escenas2.dibujar(e, tl, fondo, nivel, dur)
         return fondo
