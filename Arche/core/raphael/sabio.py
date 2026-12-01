@@ -74,9 +74,7 @@ def nombre_etapa():
     return "Raphael" if es_raphael() else "Gran Sabio"
 
 
-def _evo():
-    from core import evolucion
-    return evolucion
+from core.nucleo.analista import _evo  # era una copia idéntica: se usa la de core/nucleo/analista.py
 
 
 def _habilidades_registradas():
@@ -142,9 +140,7 @@ def rango_de(info):
     return r if RANGOS.index(r) >= RANGOS.index(piso) or f > e else piso
 
 
-def debe_descartarse(info):
-    e, f = int(info.get("exitos", 0)), int(info.get("fallos", 0))
-    return f >= 5 and f > e
+from core.nucleo.analista import debe_descartarse  # era una copia idéntica: se usa la de core/nucleo/analista.py
 
 
 def registrar_exito(nombre):

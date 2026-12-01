@@ -95,20 +95,7 @@ def registrar(comando=None):
 # ¿Estás?
 # ------------------------------------------------------------------
 
-def _segundos_sin_tocar_pc():
-    """Segundos desde la última tecla/movimiento de mouse (solo Windows). None si no se puede saber."""
-    if os.name != "nt":
-        return None
-    try:
-        class _LASTINPUTINFO(ctypes.Structure):
-            _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
-        info = _LASTINPUTINFO()
-        info.cbSize = ctypes.sizeof(info)
-        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
-            return None
-        return (ctypes.windll.kernel32.GetTickCount() - info.dwTime) / 1000.0
-    except Exception:
-        return None
+from core.nucleo.ritmo import _segundos_sin_tocar_pc  # era una copia idéntica: se usa la de core/nucleo/ritmo.py
 
 
 def minutos_inactivo():
@@ -171,10 +158,7 @@ def aprendido():
     return len([d for d in e["dias"].values() if int(d.get("muestras", 0)) >= 2])
 
 
-def _hhmm(minutos):
-    minutos = int(minutos) % (24 * 60)
-    h, m = divmod(minutos, 60)
-    return f"{h}:{m:02d}"
+from core.nucleo.ritmo import _hhmm  # era una copia idéntica: se usa la de core/nucleo/ritmo.py
 
 
 def describir():
