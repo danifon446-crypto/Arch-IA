@@ -23,6 +23,9 @@ FORMAS = {
                   "La primera escena es la ilustración en vista de corte.", False, False, 0.0),
     "reto": ("Reto honesto", "Abre con un reto que se puede cumplir al final del video («¿Puedes nombrar …? Al final lo comprobamos.»). Nada de "
             "apuestas falsas: el reto se resuelve en el video.", False, False, 0.0),
+    "pregunta": ("Pregunta al espectador", "Abre retando a quien mira con una pregunta directa sobre el tema («¿Sabrías explicar cómo funciona …?», "
+                 "«¿Y si te pregunto cómo …?») y la segunda frase dice «Déjame te explico» o algo parecido, con plazo. La pregunta NO es retórica "
+                 "vacía: el video la responde.", False, False, 0.0),
     "nadie_sabe": ("Dato que casi nadie sabe", "Abre con un dato concreto y verificable poco conocido («Esto casi nadie lo sabe: …»). Evita "
                   "«casi nadie» si la fuente no lo sostiene; mejor «pocos revisan».", False, False, 0.0),
     "resultado": ("Empezar por el resultado", "Abre diciendo ya el resultado útil («Al terminar sabrás … sin tecnicismos.») y luego lo construye "
@@ -59,7 +62,7 @@ def inicio_de(texto, n=2):
 def elegir(hist, semilla=None, es_objeto=False):
     """Una forma que no se haya usado en los últimos 3 videos (y sin «por_dentro» si el tema no es un objeto)."""
     rnd = random.Random(semilla)
-    recientes = [v.get("tipo_gancho") for v in hist.get("videos", [])][-3:]
+    recientes = [v.get("tipo_gancho") for v in hist.get("videos", [])][-5:]
     libres = [c for c in CLAVES if c not in recientes and (es_objeto or c not in OBJETOS_ONLY)]
     return rnd.choice(libres or [c for c in CLAVES if c not in OBJETOS_ONLY])
 

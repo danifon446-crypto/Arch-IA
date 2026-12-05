@@ -2,13 +2,16 @@
 
   python canal.py diagnostico                    revisa que todo esté instalado
   python canal.py simulacro                      prueba el flujo completo SIN internet (video de mentira)
-  python canal.py voz ["texto"] [--voz NOMBRE] [--ritmo -8] [--todas] [--comparar]   oye la voz REAL (necesita internet); --todas compara 10 voces
+  python canal.py voz ["texto"] [--voz NOMBRE] [--ritmo -8] [--todas] [--comparar] [--eleven]   oye la voz REAL (necesita internet); --todas compara 10 voces; --eleven usa ElevenLabs
   python canal.py groq                           prueba que la clave de Groq funcione
   python canal.py modelos                        muestra qué modelo de Groq usará Arché
   python canal.py fuentes "tema"                 diagnostica la búsqueda y descarga de fuentes
-  python canal.py voces                          lista las voces en español disponibles
+  python canal.py voces [--eleven]               lista las voces en español disponibles (--eleven: las de tu cuenta de ElevenLabs)
   python canal.py temas                          lista de temas
-  python canal.py producir "tema" [--fuente URL] [--toque "frase"]
+  python canal.py aprender "objeto" | practicar [--n 5] | maestro "objeto" | ensenar archivo.json | lecciones   Arché aprende a dibujar
+  python canal.py ia "prompt" [--segundos 6 --audio a.mp3]   texto → video con IA (difusión + optical flow), opcional
+  python canal.py producir "tema" [--ia] [--fuente URL] [--toque "frase"] [--voz-web]   --voz-web: la voz la haces tú con Ethan en la web de ElevenLabs
+  python canal.py revoz N [--audio ruta.mp3]      rehace la voz de un video con tu audio de ElevenLabs (si no das ruta, espera uno nuevo en Descargas)
   python canal.py estudio [--cel]                abre el Estudio local (http://127.0.0.1:8765); --cel lo abre también desde el celular con clave
   python canal.py lista
   python canal.py revisar 3
@@ -61,16 +64,23 @@ def main():
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("diagnostico")
     sp_sim = sub.add_parser("simulacro")
-    sp_sim.add_argument("--tema", default=None, help="multimetro | tarjeta | candado (por defecto: actividad física)")
-    p = sub.add_parser("voz"); p.add_argument("texto", nargs="?", default="Hola Daniel. Esta es la voz del canal. Cuarenta y cinco segundos para explicar algo que casi nadie te cuenta bien."); p.add_argument("--voz"); p.add_argument("--ritmo", type=int); p.add_argument("--todas", action="store_true"); p.add_argument("--comparar", action="store_true")
-    sub.add_parser("voces")
+    sp_sim.add_argument("--tema", default=None, help="godot | robot | multimetro | tarjeta | candado (por defecto: actividad física)")
+    p = sub.add_parser("voz"); p.add_argument("texto", nargs="?", default="Hola Daniel. Esta es la voz del canal. Cuarenta y cinco segundos para explicar algo que casi nadie te cuenta bien."); p.add_argument("--voz"); p.add_argument("--ritmo", type=int); p.add_argument("--todas", action="store_true"); p.add_argument("--comparar", action="store_true"); p.add_argument("--eleven", action="store_true")
+    p = sub.add_parser("voces"); p.add_argument("--eleven", action="store_true")
     sub.add_parser("modelos")
     p = sub.add_parser("fuentes"); p.add_argument("tema")
     sub.add_parser("groq")
     sub.add_parser("temas")
     sub.add_parser("lista")
     pe = sub.add_parser("estudio"); pe.add_argument("--cel", action="store_true", help="abrirlo también desde el celular (misma wifi, con clave)")
-    p = sub.add_parser("producir"); p.add_argument("tema"); p.add_argument("--fuente"); p.add_argument("--toque", default="")
+    p = sub.add_parser("producir"); p.add_argument("tema"); p.add_argument("--fuente"); p.add_argument("--toque", default=""); p.add_argument("--voz-web", action="store_true", help="la voz la haces tú en la web de ElevenLabs (Arché espera el audio en Descargas)"); p.add_argument("--audio", default=None, help="ruta de un audio ya hecho"); p.add_argument("--ia", action="store_true", help="el gancho se anima con IA generativa (necesita GPU, token de HuggingFace o torch+diffusers)")
+    p = sub.add_parser("aprender"); p.add_argument("objeto"); p.add_argument("--partes", default="", help="partes que deben verse, separadas por coma")
+    p = sub.add_parser("practicar"); p.add_argument("--n", type=int, default=5)
+    p = sub.add_parser("maestro"); p.add_argument("objeto"); p.add_argument("--partes", default="")
+    p = sub.add_parser("ensenar"); p.add_argument("archivo")
+    sub.add_parser("lecciones")
+    p = sub.add_parser("ia"); p.add_argument("prompt"); p.add_argument("--salida", default="ia_video.mp4"); p.add_argument("--segundos", type=float, default=6.0); p.add_argument("--claves", type=int, default=4); p.add_argument("--audio", default=None)
+    p = sub.add_parser("revoz"); p.add_argument("n"); p.add_argument("--audio", default=None, help="ruta del audio; si no, espera uno nuevo en Descargas")
     p = sub.add_parser("revisar"); p.add_argument("n")
     p = sub.add_parser("toque"); p.add_argument("n"); p.add_argument("frase")
     p = sub.add_parser("aprobar"); p.add_argument("n"); p.add_argument("--confirmo", action="store_true")
@@ -117,6 +127,14 @@ def main():
         print("\nSe pudieron leer %d. %s" % (len(ok), "" if ok else
               "Si ninguna se lee, revisa internet/DNS/VPN/antivirus; mientras tanto usa --fuente URL con una página concreta."))
         return
+    if a.cmd == "voces" and a.eleven:
+        from core.canal import voz as V
+        try:
+            for v in V.voces_eleven():
+                print("%-34s %-24s %s" % (v["nombre"], v["id"], v["etiquetas"]))
+        except V.ErrorVoz as e:
+            print("No pude listar las voces de ElevenLabs: %s" % e)
+        return
     if a.cmd == "voces":
         import asyncio, edge_tts
         lista = asyncio.run(edge_tts.list_voices())
@@ -131,6 +149,16 @@ def main():
             for nombre, dur, c, tot, may, ruta in V.comparar(a.texto, config.BASE / "prueba_voz" / "comparar", backend="edge"):
                 print("%-38s %5.1fs · %2d silencios · %.1fs de silencio · el mayor %.2fs · %s" % (nombre, dur, c, tot, may, ruta))
             print("Gana el que tenga menos silencios sin sonar atropellado; ajusta PAUSA_FRASE / PAUSAS en config.py.")
+            return
+        if a.eleven:
+            if a.voz:
+                config.ELEVENLABS_VOZ, config.ELEVENLABS_VOZ_ID = a.voz, ""
+            try:
+                info = V.sintetizar({"gancho": a.texto}, config.BASE / "prueba_voz" / "elevenlabs", backend="eleven", ritmo=a.ritmo)
+            except V.ErrorVoz as e:
+                print("ElevenLabs: no se pudo (%s)" % e)
+                return
+            print("%-22s -> %s  (motor: %s, %.1f s)" % (config.ELEVENLABS_VOZ, info["audio"], info["backend"], info["duracion"]))
             return
         candidatas = ["es-CO-GonzaloNeural", "es-MX-JorgeNeural", "es-CO-SalomeNeural", "es-MX-DaliaNeural",
                       "es-ES-ElviraNeural", "es-US-AlonsoNeural", "es-AR-TomasNeural", "es-ES-XimenaNeural",
@@ -168,9 +196,48 @@ def main():
             e = borrador.producir("Simulacro: actividad física semanal", "salud", "Global", progreso=print)
         print("\nListo:", config.VIDEOS / e["id"])
         return
+    if a.cmd in ("aprender", "practicar", "maestro", "ensenar", "lecciones"):
+        from core.canal import aprender, ilustra
+        if a.cmd == "lecciones":
+            for l in aprender.lecciones():
+                print("%-28s nota %-3s origen %-8s %s" % (l["objeto"], l.get("nota"), l.get("origen"), l.get("fecha", "")))
+            print("%d lección(es)." % len(aprender.lecciones()))
+        elif a.cmd == "practicar":
+            print("Aprendí %d objeto(s)." % len(aprender.practicar(a.n)))
+        elif a.cmd == "ensenar":
+            print("Aprendí «%s»." % aprender.ensenar(a.archivo))
+        elif a.cmd == "maestro":
+            aprender.pedir_maestro(a.objeto, [x.strip() for x in a.partes.split(",") if x.strip()] or None, print)
+        else:
+            partes = [x.strip() for x in a.partes.split(",") if x.strip()] or None
+            r = aprender.dibujar(a.objeto, partes, print)
+            if not r:
+                print("No pude dibujarlo (¿Groq?).")
+            else:
+                print("Nota %d. %s" % (r["nota"], "; ".join(r["problemas"]) or "sin problemas medibles"))
+                aprender.recordar(a.objeto, r, "yo")
+                d = ilustra.piezas_a_dibujo(r["spec"], a.objeto)
+                ruta = config.BASE / "aprendizaje" / (a.objeto.replace(" ", "_") + ".png")
+                ilustra.dibujo_png(ilustra.validar(d), 720).save(ruta)
+                print("Mira cómo quedó:", ruta)
+        return
+    if a.cmd == "ia":
+        from core.canal import ia_video
+        try:
+            ia_video.generar_video(a.prompt, a.salida, a.segundos, a.claves, a.audio)
+        except RuntimeError as ex:
+            print(ex)
+        return
     if a.cmd == "producir":
-        e = borrador.producir(a.tema, None, "Global", a.fuente, a.toque, progreso=print)
+        if a.ia:
+            config.IA_GANCHO = True
+        e = borrador.producir(a.tema, None, "Global", a.fuente, a.toque, progreso=print, audio_externo=(a.audio or ("esperar" if a.voz_web else None)))
         print(comandos._resumen_revision(e))
+        return
+    if a.cmd == "revoz":
+        vid = borrador.resolver_id(a.n)
+        borrador.revoz(vid, a.audio or "esperar", progreso=print)
+        print(comandos._resumen_revision(borrador.leer(vid)))
         return
     # el resto reutiliza los comandos de texto
     frases = {"temas": "temas para el canal", "lista": "videos del canal"}

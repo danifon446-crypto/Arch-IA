@@ -41,7 +41,7 @@ def nombre_corto(url):
     mapa = {"who.int": "OMS", "paho.org": "OPS", "cdc.gov": "CDC", "nih.gov": "NIH", "nhs.uk": "NHS",
             "mayoclinic.org": "Mayo Clinic", "superfinanciera.gov.co": "Superfinanciera",
             "banrep.gov.co": "Banco de la República", "sic.gov.co": "SIC", "dian.gov.co": "DIAN",
-            "minsalud.gov.co": "MinSalud", "fogafin.gov.co": "Fogafín", "nist.gov": "NIST", "cisa.gov": "CISA"}
+            "minsalud.gov.co": "MinSalud", "wikipedia.org": "Wikipedia", "britannica.com": "Britannica", "nasa.gov": "NASA", "ieee.org": "IEEE", "fogafin.gov.co": "Fogafín", "nist.gov": "NIST", "cisa.gov": "CISA"}
     for k, v in mapa.items():
         if host == k or host.endswith("." + k):
             return v
@@ -169,11 +169,17 @@ def descargar_varias(urls, max_ok=3, tema=""):
         if u in vistos:
             continue
         vistos.add(u)
-        d = None if "wikipedia.org" in u and u in contenido_busqueda else descargar(u)
+        d = None if ("wikipedia.org" in u or "arxiv.org" in u) and u in contenido_busqueda else descargar(u)
         if not d and len(contenido_busqueda.get(u, "")) > 300:
             d = {"url": u, "texto": contenido_busqueda[u], "fuerza": fuerza(u)}
             diag.append("descarga %s: usé el resumen del buscador" % u[:70])
-        if d and tema:
+        if d and tema and "wikipedia.org" in u:                   # un artículo de Wikipedia ajeno (la ciudad de Boston en un video de robots) no sirve
+            clave = list(dict.fromkeys(palabras_clave(tema) + claves_extra))
+            txt = normalizar(d["texto"][:9000])
+            if len(clave) >= 3 and sum(1 for w in clave if w in txt) < 2:
+                diag.append("descarga %s: descartada, el artículo no habla del tema" % u[:70])
+                d = None
+        if d and tema and "wikipedia.org" not in u:
             clave = list(dict.fromkeys(palabras_clave(tema) + claves_extra))
             txt = normalizar(d["texto"])
             if len(clave) >= 2 and sum(1 for w in clave if w in txt) < 2:
@@ -253,25 +259,95 @@ def _motor_bing(q):
     return [u for u in (_limpia(h) for h in re.findall(r'<li class="b_algo"[^>]*>.*?<a[^>]*href="(http[^"]+)"', r.text, re.S)) if u]
 
 
-def _motor_wiki(q):
-    """Wikipedia por su API: devuelve el texto directamente (sin descargar la página, que da 429)."""
+def _wiki_articulos(q, idioma, n=2):
+    """Los n artículos de Wikipedia que mejor responden a q, con el TEXTO COMPLETO (hasta 7000 caracteres), no solo la intro."""
     import time
     import requests
-    idioma = "en" if re.search(r"\b(the|how|to|and|of|for|ftc|online|safety|shopping|scam|secure)\b", q.lower()) else "es"
-    time.sleep(1.2)
-    r = requests.get("https://%s.wikipedia.org/w/api.php" % idioma, timeout=20,
-                     headers={"User-Agent": "ArcheCanal/1.0 (proyecto personal de divulgacion; python-requests)"},
-                     params={"action": "query", "format": "json", "generator": "search", "gsrsearch": q, "gsrlimit": 3,
-                             "prop": "extracts", "exintro": 1, "explaintext": 1, "exlimit": 3, "redirects": 1})
+    cab = {"User-Agent": "ArcheCanal/1.0 (proyecto personal de divulgacion; python-requests)"}
+    base = "https://%s.wikipedia.org/w/api.php" % idioma
+    r = requests.get(base, headers=cab, timeout=20, params={"action": "query", "format": "json", "list": "search", "srsearch": q, "srlimit": n + 1})
     if r.status_code != 200:
         raise RuntimeError("HTTP %s" % r.status_code)
     urls = []
-    for pg in sorted(r.json().get("query", {}).get("pages", {}).values(), key=lambda x: x.get("index", 9)):
-        u = "https://%s.wikipedia.org/wiki/%s" % (idioma, urllib.parse.quote(pg["title"].replace(" ", "_")))
-        if len(pg.get("extract", "")) > 300:
-            contenido_busqueda[u] = pg["extract"]
-            urls.append(u)
+    for h in r.json().get("query", {}).get("search", [])[:n + 1]:
+        time.sleep(0.4)
+        r2 = requests.get(base, headers=cab, timeout=20, params={"action": "query", "format": "json", "prop": "extracts", "explaintext": 1,
+                                                                 "exchars": 7000, "titles": h["title"], "redirects": 1})
+        if r2.status_code != 200:
+            continue
+        for pg in r2.json().get("query", {}).get("pages", {}).values():
+            ext = pg.get("extract", "")
+            if len(ext) > 400 and "puede referirse a" not in ext[:300] and "may refer to" not in ext[:300]:
+                u = "https://%s.wikipedia.org/wiki/%s" % (idioma, urllib.parse.quote(pg["title"].replace(" ", "_")))
+                contenido_busqueda[u] = ext
+                urls.append(u)
+        if len(urls) >= n:
+            break
     return urls
+
+
+def _motor_wiki(q):
+    """Wikipedia por su API (texto completo del artículo, en el idioma de la consulta y en el otro)."""
+    en = bool(re.search(r"\b(the|how|to|and|of|for|ftc|online|safety|shopping|scam|secure|robot|robots|neural|network|control|wheel|wheeled|legged|biped|bipedal)\b", q.lower()))
+    out = []
+    for lg in (("en", "es") if en else ("es", "en")):
+        try:
+            out += [u for u in _wiki_articulos(q, lg, 2) if u not in out]
+        except Exception:
+            continue
+    return out
+
+
+_STOP_EN = set("the and for with from that this into over using based how what which about their there where when does have been were your more most such than also only like very very".split())
+RX_TECNICO = re.compile(r"robot|neuron|algoritm|sensor|circuit|motor|program|inteligencia|\bia\b|f[ií]sica|qu[ií]mica|biolog|energ[ií]a|computad|"
+                        r"el[eé]ctric|electr[oó]n|mec[aá]nic|cient[ií]f|tecnolog|software|datos|aprendizaje|control|se[ñn]al|bater[ií]a|dron|cohete|"
+                        r"gen[eé]tic|cerebro|c[eé]lula|clima|planeta|sistema", re.I)
+
+
+def _motor_arxiv(q):
+    """Resúmenes de artículos científicos de arXiv (gratis, sin clave). La consulta debe tener palabras en inglés."""
+    import requests
+    import xml.etree.ElementTree as ET
+    toks = [t for t in dict.fromkeys(re.findall(r"[a-z]{4,}", normalizar(q))) if t not in _STOP_EN][:5]
+    if len(toks) < 2:
+        raise RuntimeError("consulta sin palabras útiles para arXiv")
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    urls = []
+    for op, n in ((" AND ", 4), (" OR ", 3)):
+        r = requests.get("http://export.arxiv.org/api/query", headers=CAB, timeout=25,
+                         params={"search_query": op.join("all:" + t for t in toks[:n]), "max_results": 3, "sortBy": "relevance"})
+        if r.status_code != 200:
+            raise RuntimeError("HTTP %s" % r.status_code)
+        for en in ET.fromstring(r.text).findall("a:entry", ns):
+            idu = (en.findtext("a:id", "", ns) or "").strip().replace("http://", "https://")
+            resumen = " ".join((en.findtext("a:summary", "", ns) or "").split())
+            titulo = " ".join((en.findtext("a:title", "", ns) or "").split())
+            if idu and len(resumen) > 250:
+                contenido_busqueda[idu] = "%s. %s (artículo científico, arXiv)" % (titulo, resumen)
+                urls.append(idu)
+        if urls:
+            break
+    return urls
+
+
+def ampliar(tema):
+    """Segunda ronda cuando las fuentes no alcanzan: cada concepto del tema por separado (Wikipedia en inglés y español + arXiv).
+    Devuelve textos listos para el guion; el guion explica cómo se combinan los conceptos sin inventar cifras."""
+    urls = []
+    for c in list(conceptos)[:4]:
+        for lg in ("en", "es"):
+            try:
+                urls += [u for u in _wiki_articulos(c, lg, 1) if u not in urls]
+            except Exception:
+                continue
+        try:
+            urls += [u for u in _motor_arxiv(c) if u not in urls]
+        except Exception:
+            pass
+    for q in claves_extra[:0]:
+        pass
+    diag.append("ronda ampliada: %d páginas por concepto" % len(urls))
+    return descargar_varias(urls, 4)
 
 
 def _clave(nombre, env):
@@ -325,6 +401,7 @@ def palabras_clave(tema):
     return [w for w in normalizar(tema).split() if len(w) >= 5 and w not in _VACIAS]
 
 
+conceptos = []                                              # títulos de Wikipedia que Groq propone para explicar el tema
 claves_extra = []                                           # palabras del tema en español e inglés para el filtro de relevancia
 sugeridas = []                                              # páginas oficiales que Groq cree conocer (se comprueban al descargarlas)
 
@@ -333,12 +410,13 @@ def consultas_inteligentes(tema, categoria=""):
     """Le pide a Groq 3 consultas de búsqueda precisas (la frase del tema suelta trae resultados ajenos: «saber» → examen Saber 11)."""
     try:
         from . import groq
-        r = groq.pedir_json('Eres un experto en búsqueda de información confiable. Responde SOLO JSON: {"consultas":["...","...","..."],"urls":["https://..."],"palabras_clave":["..."]}',
+        r = groq.pedir_json('Eres un experto en búsqueda de información confiable. Responde SOLO JSON: {"consultas":["...","...","..."],"urls":["https://..."],"palabras_clave":["..."],"conceptos":["..."]}',
                             "Tema de un video de datos útiles: %s\nCategoría: %s\nEscribe 3 consultas de búsqueda web DISTINTAS y muy específicas "
                             "para encontrar páginas oficiales o de organismos reconocidos que lo expliquen (una en español, una en inglés con el nombre "
-                            "de la entidad probable, p. ej. FTC, OMS, CISA, y una que combine tema + «site:» de un dominio oficial). Sin comillas. En \"palabras_clave\" da 8 palabras sueltas del tema, mitad en español y mitad en inglés (p. ej. compras, tienda, phishing, shopping, scam, secure). Además da en \"urls\" hasta 5 páginas OFICIALES concretas (ftc.gov, consumer.ftc.gov, cisa.gov, who.int, gob.mx, sic.gov.co, etc.) que estés MUY seguro de que existen y tratan este tema; si dudas de una URL, no la pongas." % (tema, categoria),
-                            0.2, 300)
+                            "de la entidad probable, p. ej. FTC, OMS, CISA, y una que combine tema + «site:» de un dominio oficial). Sin comillas. En \"palabras_clave\" da 8 palabras sueltas del tema, mitad en español y mitad en inglés (p. ej. compras, tienda, phishing, shopping, scam, secure). En \"conceptos\" da 3 títulos de artículos de Wikipedia (en inglés o español) que expliquen lo central del tema, tal como se titulan (p. ej. \"Bipedal robot\", \"Artificial neural network\", \"Wheeled robot\"). Además da en \"urls\" hasta 5 páginas OFICIALES concretas (ftc.gov, consumer.ftc.gov, cisa.gov, who.int, gob.mx, sic.gov.co, etc.) que estés MUY seguro de que existen y tratan este tema; si dudas de una URL, no la pongas." % (tema, categoria),
+                            0.2, 450)
         q = [str(x).strip() for x in r.get("consultas", []) if str(x).strip()][:3]
+        conceptos[:] = [str(x).strip()[:60] for x in r.get("conceptos", []) if str(x).strip()][:3]
         claves_extra[:] = [normalizar(str(x)) for x in r.get("palabras_clave", []) if len(str(x).strip()) >= 4][:12]
         sugeridas.extend(u for u in (str(x).strip() for x in r.get("urls", [])) if u.startswith("https://") and u not in sugeridas)
         return q
@@ -359,6 +437,7 @@ def buscar(tema, categoria="", alcance="", max_urls=6):
     del diag[:]
     del sugeridas[:]
     del claves_extra[:]
+    del conceptos[:]
     dominios = DOMINIOS_POR_CATEGORIA.get(categoria, [])[:2]
     extra = consultas_inteligentes(tema, categoria)
     if extra:
@@ -373,7 +452,7 @@ def buscar(tema, categoria="", alcance="", max_urls=6):
         diag.append("páginas oficiales sugeridas por Groq: %d (se comprueba que existan y hablen del tema)" % len(sugeridas))
     for q in consultas:
         for nombre, motor in MOTORES:
-            if nombre == "Wikipedia" and len(urls) >= 2:
+            if nombre == "Wikipedia" and len([u for u in urls if "wikipedia.org" in u]) >= 3:
                 continue
             try:
                 hallados = motor(q)
@@ -385,8 +464,30 @@ def buscar(tema, categoria="", alcance="", max_urls=6):
             urls += [u for u in hallados[:4] if u not in urls]       # lo mejor de cada consulta, no solo de la primera
             if hallados and nombre != "Wikipedia":
                 break                                    # este motor respondió: no hace falta probar los demás
+    # conceptos clave en inglés y español: la Wikipedia de cada uno aporta explicaciones completas y comprobables
+    if len([u for u in urls if "wikipedia.org" in u]) < 3:
+        for kw in conceptos[:3]:
+            try:
+                nuevos = _motor_wiki(kw)
+            except Exception:
+                continue
+            urls += [u for u in nuevos[:2] if u not in urls]
+            diag.append("Wikipedia: %d artículos para «%s»" % (len(nuevos), kw))
+            if len([u for u in urls if "wikipedia.org" in u]) >= 3:
+                break
+    if RX_TECNICO.search(tema) or categoria in ("otro", "estudio", ""):      # temas de ciencia y tecnología: también artículos científicos
+        for q in (extra[1:2] + extra[:1] + [tema]):
+            try:
+                nuevos = _motor_arxiv(q)
+            except Exception as e:
+                diag.append("arXiv falló con «%s»: %s" % (q[:40], str(e)[:80]))
+                continue
+            diag.append("arXiv: %d artículos para «%s»" % (len(nuevos), q[:40]))
+            urls += [u for u in nuevos if u not in urls]
+            if nuevos:
+                break
     urls.sort(key=lambda u: 0 if fuerza(u) == "fuerte" else 1)
-    return urls[:max_urls + len(sugeridas) + 3]
+    return urls[:max_urls + len(sugeridas) + 5]
 
 
 # ---- Comprobación de cifras ----------------------------------------------
@@ -509,7 +610,7 @@ def verificar(guion, fuentes_texto):
     def _txt_escenas(secs):
         t = []
         for e in guion.get("escenas", []):
-            if e.get("sec") in secs:
+            if e.get("sec") in secs and e.get("tipo") not in ("ventana", "codigo", "tecla", "resultado"):    # interfaz, código y pasos no son datos
                 t += [str(e.get("titulo", "")), str(e.get("detalle", "")), str(e.get("texto", ""))]
                 for it in e.get("items") or []:
                     if isinstance(it, dict):
@@ -522,6 +623,7 @@ def verificar(guion, fuentes_texto):
     txt_quiz = " ".join([str(q.get("pregunta", "")), str(q.get("explica", ""))] + [str(o) for o in q.get("opciones", [])])
     hechos = " ".join([guion.get("gancho", ""), guion.get("dato", ""), pan.get("gancho", ""), pan.get("dato", ""),
                        _txt_escenas(("gancho", "dato")), txt_quiz, str((guion.get("alerta") or {}).get("frase", ""))])
+    hechos = re.sub(r"(?i)\b(pasos?\s+(uno|dos|tres|cuatro|cinco|seis|\d+)|(dos|tres|cuatro|cinco|seis|\d+)\s+pasos)\b", " ", hechos)   # el orden de un tutorial no es un dato
     sin = sorted(n for n in numeros_en(hechos) if n not in nums_fuente)
     informe["numeros_sin_respaldo"] = sin
     # las cifras de la ACCIÓN sugerida («camina 20 minutos») no son datos de la fuente: se listan para revisarlas a mano

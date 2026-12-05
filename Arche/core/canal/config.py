@@ -11,6 +11,7 @@ HISTORIAL = BASE / "historial.json"
 CIERRES_EXTRA = BASE / "cierres_extra.json"
 CLAVE_GROQ = BASE / "groq_key.txt"  # opcional si no usas la variable GROQ_API_KEY
 CLAVE_PEXELS = BASE / "pexels_key.txt"   # opcional: fotos de stock (gratis en pexels.com/api)
+CLAVE_ELEVENLABS = BASE / "elevenlabs.key"   # opcional si no usas la variable ELEVENLABS_API_KEY (una sola línea)
 CLAVE_YOUTUBE = BASE / "youtube_key.txt"   # opcional (solo para importar comentarios)
 CANAL_YOUTUBE = BASE / "youtube_canal.txt" # opcional: ID del canal (empieza con UC...)
 
@@ -28,13 +29,17 @@ DUR_MIN, DUR_MAX = 45.0, 68.0   # con quiz el video llega a ~65 s: Shorts admite
 MUSICA = True           # False = video solo con la voz
 MUSICA_VOL = 0.22       # volumen del fondo (0–1); era 0.55 y molestaba
 DUR_OBJETIVO = 52.0
-PALABRAS_MIN, PALABRAS_MAX = 110, 176   # guion completo (gancho+dato+usalo+cierre) a ritmo explicativo (~3 palabras/s)
+PALABRAS_MIN, PALABRAS_MAX = 102, 132   # guion completo (gancho+dato+usalo+cierre): medido ~0,43 s por palabra → 44 a 57 s (con 150 salían videos de 63 s)
 PAUSA_INICIO = 0.12
-PAUSAS = {"gancho": 0.15, "quiz": 0.12, "dato": 0.12, "usalo": 0.15}   # silencio tras cada sección
-PAUSA_FRASE = 0.08       # respiro entre frases dentro de una sección
+PAUSAS = {"gancho": 0.25, "quiz": 0.2, "dato": 0.2, "usalo": 0.22}   # silencio tras cada sección
+PAUSA_FRASE = 0.16       # respiro entre frases dentro de una sección
 PANEL = (70, 262, 1010, 902)   # donde van las fotos o tarjetas (940×640)
 ORBE_TAM, ORBE_Y = 250, 1290   # el orbe es la guía del video: se desplaza de lado a lado, señala lo que se explica y pulsa con la voz
-VOZ_ROBOT = "suave"            # efecto de voz de robot moderno: "suave", "medio", "fuerte" o "" (sin efecto)
+IA_GANCHO = False              # True: el gancho se anima con IA generativa (ia_video.py) si hay GPU, token de HuggingFace o torch+diffusers
+IA_HF_TOKEN = ""               # token gratuito de HuggingFace para generar las imágenes en la nube (o variable HF_TOKEN)
+IA_MODELO = "stabilityai/sd-turbo"      # solo para el modo local
+IA_CPU = False                 # True = permitir generar en la CPU local (lento; descarga ~5 GB)
+VOZ_ROBOT = ""                 # (antes "suave": se oía robótica) efecto de voz de robot moderno: "suave", "medio", "fuerte" o "" (sin efecto)
 VOZ_TANDAS = True              # True = junta frases en tandas (más continuo pero menos respiro; la versión que más te gustó usaba False)
 MARCA_SUB = "VOZ E IMÁGENES CON IA"     # línea bajo el nombre del canal (transparencia sobre lo generado con IA); "" para quitarla
 AVISOS_CORTOS = {"salud": "Información educativa, no consejo médico", "dinero": "Información educativa, no consejo financiero",
@@ -60,13 +65,30 @@ PALETA = {
 # ---- Voz -------------------------------------------------------------------
 # Una sola voz para todos los videos (así el canal suena siempre igual).
 VOZ_EDGE = "es-CO-GonzaloNeural"       # elegida por Daniel; alternativas: es-MX-JorgeNeural, es-CO-SalomeNeural
-VOZ_RITMO_BASE = 6                    # % sobre el ritmo normal: cadencia de quien explica con ganas (+ = más rápido)
+VOZ_RITMO_BASE = -2                    # % sobre el ritmo normal: cadencia de quien explica con ganas (+ = más rápido)
 VOZ_RITMO_MAS = 5                     # máximo que puede acelerar sobre la base si el video se pasa de 60 s
 VOZ_RITMO_MENOS = 8                   # máximo que puede frenar si el video queda corto
 # Energía por sección: (ajuste de ritmo %, ajuste de tono en Hz). Varía la entonación para que no suene plano.
 VOZ_PERFIL = {"gancho": (6, 4), "quiz": (4, 3), "dato": (0, 0), "usalo": (3, 2), "cierre": (0, 3)}
 VOZ_TONO_PREGUNTA = 4                 # Hz extra en las frases que son pregunta
 VOZ_PLAN_B = False                    # True = si la voz de Microsoft falla, usa la voz robótica de Windows (NO recomendado)
+
+# ---- ElevenLabs (voz de pago, opcional) ------------------------------------
+# La clave NUNCA va aquí: variable de entorno ELEVENLABS_API_KEY o el archivo CLAVE_ELEVENLABS (BASE/elevenlabs.key).
+VOZ_BACKEND = "auto"                  # "auto" = ElevenLabs si hay clave y ELEVENLABS_USAR, si no edge; "elevenlabs", "edge", "sapi" o "prueba"
+ELEVENLABS_USAR = True                # False = ignora la clave de ElevenLabs en modo "auto"
+ELEVENLABS_VOZ = "Ethan"              # nombre (o parte del nombre) de una voz de tu cuenta, p. ej. "Ethan - Expresive & Warm"
+ELEVENLABS_VOZ_ID = ""                # si lo conoces, se usa directo y no se consulta la lista de voces
+ELEVENLABS_MODELO = "eleven_multilingual_v2"
+ELEVENLABS_ESTABILIDAD = 0.50        # igual que tu muestra (Ethan, pvc, estabilidad 50, similitud 75)
+ELEVENLABS_SIMILITUD = 0.75
+ELEVENLABS_ESTILO = 0.0
+# La voz cambia de ánimo según la parte del video: (estabilidad, exageración de estilo). Menos estabilidad y más estilo = más expresiva.
+ELEVENLABS_PERFILES = {"gancho": (0.34, 0.55), "alerta": (0.34, 0.55), "quiz": (0.40, 0.40), "dato": (0.50, 0.20),
+                       "usalo": (0.44, 0.35), "cierre": (0.42, 0.45)}
+CARPETA_DESCARGAS = ""                # donde baja tu navegador los audios; "" = la carpeta Descargas (Downloads) de tu usuario
+ELEVENLABS_ROBOT = ""                 # efecto robot sobre la voz de ElevenLabs: "" = voz natural (recomendado); "suave"/"medio" la metalizan
+ELEVENLABS_URL_BASE = "https://api.elevenlabs.io"
 
 # ---- Groq ------------------------------------------------------------------
 # Si estos nombres cambian, ponlos en la variable de entorno ARCHE_GROQ_MODELO (separados por coma).

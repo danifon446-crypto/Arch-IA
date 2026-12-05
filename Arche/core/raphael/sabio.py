@@ -243,14 +243,7 @@ def _leer_habilidad(nombre):
         return ""
 
 
-def _palabras_de(codigo):
-    try:
-        for n in ast.parse(codigo).body:
-            if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "PALABRAS" for t in n.targets):
-                return [str(p) for p in ast.literal_eval(n.value)]
-    except Exception:
-        pass
-    return []
+from core.nucleo.analista import _palabras_de  # era una copia idéntica: se usa la de core/nucleo/analista.py
 
 
 def plantilla_fusion(a, b, desc_a, desc_b, palabras):

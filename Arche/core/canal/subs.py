@@ -163,17 +163,12 @@ def capa_nota(texto, tam=36):
 
 
 def capa_aviso(texto):
-    """Etiqueta compacta con ícono «i» (discreta): paleta del canal, texto pequeño pero legible."""
-    f = fuente(27)
-    w = int(_ancho(texto, f)) + 82
-    img = Image.new("RGBA", (w, 56), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle((1, 1, w - 2, 54), radius=27, fill=(30, 26, 25, 235), outline=P["naranja"], width=2)
-    d.ellipse((12, 12, 42, 42), outline=P["naranja"], width=3)
-    d.text((27, 27), "i", font=fuente(24), fill=P["naranja"], anchor="mm")
-    d.text((54, 28), texto, font=f, fill=P["texto"], anchor="lm")
+    """Etiqueta casi imperceptible para temas sensibles: texto pequeño y gris, sin recuadro (solo en la tarjeta final)."""
+    f = fuente(24)
+    w = int(_ancho(texto, f)) + 20
+    img = Image.new("RGBA", (w, 40), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((w // 2, 20), texto, font=f, fill=(170, 164, 158, 255), anchor="mm")
     return img
-
 
 def con_alfa(img, k):
     if k >= 0.999:

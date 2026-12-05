@@ -122,7 +122,7 @@ def _tarjeta(letra, texto, estado, k):
         d.ellipse((x0 + 22, y0 + 21, x0 + 22 + 80, y0 + 21 + 80), fill=circ)
         d.text((x0 + 62, y0 + 61), letra, font=fuente(52), fill=(255, 255, 255), anchor="mm")
         col = (110, 104, 98) if estado == "otra" else TEXTO
-        t = capa_texto(texto, 52, col, ANCHO - 230, 2, 34, 0, "izq")
+        t = capa_texto(texto, 46, col, ANCHO - 230, 2, 30, 0, "izq")
         c.paste(t, (x0 + 125, y0 + ALTO // 2 - t.height // 2), t)
         if estado == "correcta":
             d.line((x0 + ANCHO - 100, y0 + 62, x0 + ANCHO - 76, y0 + 88, x0 + ANCHO - 32, y0 + 36), fill=VERDE, width=14, joint="curve")

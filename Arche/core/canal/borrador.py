@@ -90,8 +90,27 @@ def _generar_verificado(tema, cat, alcance, fts, tipo, fam, toque, pc, progreso)
     return g, inf
 
 
+def _gancho_ia(prep, d, tema, progreso):
+    """Opcional (config.IA_GANCHO): la primera escena del gancho pasa a ser un clip generado por IA. Si algo falla, no cambia nada."""
+    if not getattr(config, "IA_GANCHO", False):
+        return prep
+    try:
+        from . import ia_video
+        for i, e in enumerate(prep):
+            if e.get("sec") == "gancho":
+                texto = " ".join(x for x in (e.get("titulo"), e.get("busqueda"), e.get("objeto")) if x) or tema
+                clip = ia_video.clip_para_escena("%s, %s" % (tema, texto), d / "ia", 4.0, progreso=progreso)
+                if clip:
+                    prep = list(prep)
+                    prep[i] = dict(e, tipo="ia", clip=str(clip))
+                break
+    except Exception as ex:
+        progreso("IA del gancho omitida: %s" % str(ex)[:100])
+    return prep
+
+
 def producir(tema, categoria=None, alcance="Global", fuente_url=None, toque="", progreso=_noop,
-             semilla=None, backend=None):
+             semilla=None, backend=None, audio_externo=None):
     cat = categoria or temas.clasificar_libre(tema)
     semilla = semilla if semilla is not None else random.randint(1, 99999)
     hist = temas.historial()
@@ -122,18 +141,41 @@ def producir(tema, categoria=None, alcance="Global", fuente_url=None, toque="", 
         except G.FuentesInsuficientes as ex:
             # las páginas que bajaron no alcanzan: no se detiene todo; se escribe sin fuentes y queda marcado NO VERIFICADO
             progreso("Las fuentes no alcanzan para este tema (%s). Escribo el guion con el conocimiento del modelo y lo dejo marcado NO VERIFICADO." % str(ex)[:120])
-            fts = []
-            escribir_json(carpeta(vid) / "fuentes_texto.json", [])
-            est["fuentes"] = []
-            g, inf = _generar_verificado(tema, cat, alcance, [], tipo, fam, toque, pc, progreso)
+            g = inf = None
+            try:
+                progreso("Busco más fuentes: cada concepto del tema por separado (Wikipedia y artículos científicos)…")
+                mas = [f for f in fuentes.ampliar(tema) if f["url"] not in {x["url"] for x in fts}]
+                if mas:
+                    fts = fts + mas
+                    est["fuentes"] = [{"url": f["url"], "fuerza": f["fuerza"], "nombre": fuentes.nombre_corto(f["url"])} for f in fts]
+                    escribir_json(carpeta(vid) / "fuentes_texto.json", fts)
+                    nota = ((toque + " ") if toque else "") + ("NOTA: los extractos explican los conceptos del tema por separado. Explica cómo se combinan "
+                                                              "usando solo lo que dicen, sin cifras ni afirmaciones que no estén en los extractos.")
+                    g, inf = _generar_verificado(tema, cat, alcance, fts, tipo, fam, nota, pc, progreso)
+            except G.FuentesInsuficientes:
+                g = inf = None
+            if g is None:
+                progreso("Ni así alcanzan. Lo dejo marcado NO VERIFICADO.")
+                fts = []
+                escribir_json(carpeta(vid) / "fuentes_texto.json", [])
+                est["fuentes"] = []
+                g, inf = _generar_verificado(tema, cat, alcance, [], tipo, fam, toque, pc, progreso)
         if forma_c == "limpio":
             if g.get("resumen"):
                 cierre = g["resumen"]
             else:
                 cierre, forma_c, citados = cierres.elegir(hist["cierres"], semilla), "comentar", []
+        cont = g.get("continuacion") or {}
+        if cont.get("tema") and cont.get("falta"):      # lo concreto que falta vale más que un tema del banco
+            palabra = cont.get("palabra") or ""
+            cierre = "%s. En el próximo video lo hacemos%s." % (cont["falta"].rstrip(". "), (": comenta %s si lo quieres" % palabra.upper()) if palabra else "")
+            forma_c, citados = "adelanto", [cont["tema"]]
+            est["cierre_palabra"] = palabra
+        g["fuente_corta"] = est["fuentes"][0]["nombre"] if est.get("fuentes") else ""      # la etiqueta FUENTE sale solo de páginas realmente leídas
         est.update(guion=g, cierre=cierre, forma_cierre=forma_c, cierre_temas=citados, sigs=sigs, verificacion=inf)
         guardar(est)
-        armar_medios(vid, progreso, backend)
+        with audio_propio(audio_externo, progreso):
+            armar_medios(vid, progreso, backend)
         est = leer(vid)
         temas.registrar_video(hist, id=vid, tema=tema, fecha=ahora(), angulo=g.get("angulo", ""),
                               angulo_familia=fam, tipo_gancho=tipo, cierre=cierre, forma_cierre=forma_c,
@@ -188,9 +230,9 @@ def _escena_cierre(est):
     forma, temas_ = est.get("forma_cierre", "comentar"), est.get("cierre_temas") or []
     base = {"sec": "cierre", "ancla": "", "tipo": "icono", "icono": "sobre", "titulo": "", "detalle": "", "items": [], "busqueda": "", "efecto": "pulso"}
     if forma in ("adelanto", "pregunta_abierta") and temas_:
-        return dict(base, titulo="PRÓXIMO VIDEO", detalle=temas_[0][:60])
+        return dict(base, tipo="proximo", rotulo="SIGUIENTE", titulo="PRÓXIMO VIDEO", detalle=temas_[0][:90], palabra=est.get("cierre_palabra", ""))
     if forma == "votacion" and len(temas_) >= 2:
-        return dict(base, tipo="lista", titulo="Tú eliges", items=["%s  %s" % ("ABC"[i], t[:38]) for i, t in enumerate(temas_[:3])])
+        return dict(base, tipo="lista", titulo="Tú eliges", items=["%s  %s" % ("ABC"[i], cierres._t(t)[:38].rsplit(" ", 1)[0] if len(t) > 38 else t) for i, t in enumerate(temas_[:3])])
     if forma == "reto":
         return dict(base, icono="check", titulo="MINI RETO", detalle="Compruébalo hoy", efecto="")
     if forma == "limpio":
@@ -241,6 +283,29 @@ class con_medios:
             setattr(config, k, v)
 
 
+import contextlib
+
+
+@contextlib.contextmanager
+def audio_propio(audio, progreso=_noop):
+    """audio: None = no se usa; "esperar" = espera el audio nuevo en Descargas; otra cosa = ruta del archivo."""
+    if not audio:
+        yield
+        return
+    voz.EXTERNO.clear()
+    voz.EXTERNO.update(activo=True, ruta=None if audio == "esperar" else audio, avisar=progreso)
+    try:
+        yield
+    finally:
+        voz.EXTERNO.clear()
+
+
+def revoz(vid, audio="esperar", progreso=_noop):
+    """Rehace la voz de un video ya producido con un audio tuyo (p. ej. Ethan en la web de ElevenLabs)."""
+    with audio_propio(audio, progreso):
+        return armar_medios(vid, progreso, None)
+
+
 def armar_medios(vid, progreso=_noop, backend=None):
     with con_medios(leer(vid)):
         return _armar_medios(vid, progreso, backend)
@@ -261,7 +326,16 @@ def _armar_medios(vid, progreso=_noop, backend=None):
         alertas.append("La duración quedó en %.1f s (fuera de 45–60 s). Edita el guion o dímelo." % info["duracion"])
     progreso("Componiendo la música y el efecto de voz…")
     audio.generar_musica(info["duracion"], (est.get("medios") or {}).get("musica_semilla", est["semilla"]), d / "musica.wav")
-    voz_mix = audio.robotizar(info["audio"], d / "voz_robot.wav", config.VOZ_ROBOT) if config.VOZ_ROBOT else info["audio"]
+    natural = info.get("backend") in ("eleven", "externa")
+    nivel_robot = (config.ELEVENLABS_ROBOT if natural else config.VOZ_ROBOT)     # la voz de ElevenLabs va natural: el robot le quitaría las emociones
+    if info.get("backend") == "eleven":
+        usada = "ElevenLabs (%s)" % config.ELEVENLABS_VOZ
+    elif info.get("backend") == "externa":
+        usada = "tu audio de ElevenLabs (Ethan)"
+    else:
+        usada = "Microsoft Edge (NO es Ethan; con  python canal.py revoz %s  le pones tu audio de ElevenLabs)" % vid.split("-")[0]
+    progreso("Voz usada: %s%s" % (usada, "" if natural or not nivel_robot else " + efecto robot " + nivel_robot))
+    voz_mix = audio.robotizar(info["audio"], d / "voz_robot.wav", nivel_robot) if nivel_robot else info["audio"]
     escenas = list(g.get("escenas") or imagenes.respaldo_desde_pantalla(g))
     if g.get("alerta"):                                  # la alerta abre el video (dura lo que la primera frase)
         if len([e for e in escenas if e.get("sec") == "gancho"]) >= 2:
@@ -276,13 +350,20 @@ def _armar_medios(vid, progreso=_noop, backend=None):
                         "correcta": q["correcta"], "icono": "", "titulo": "", "detalle": "", "items": [], "busqueda": "",
                         "efecto": ""})
     escenas.append(_escena_cierre(est))
-    escenas = ilustra.resolver(escenas, progreso)
-    prep = imagenes.preparar(d, escenas, progreso)
+    try:
+        from .util import normalizar
+        base_t = set(fuentes.palabras_clave(est["tema"])) | set(fuentes.claves_extra) | {w for c_ in fuentes.conceptos for w in normalizar(c_).split() if len(w) >= 4}
+        imagenes.TEMA_FILTRO["tokens"] = {w for w in base_t if len(w) >= 4}
+    except Exception:
+        imagenes.TEMA_FILTRO["tokens"] = set()
+    prep = imagenes.preparar(d, escenas, progreso)         # primero las imágenes reales; las que no aparecen pasan a dibujo
+    prep = ilustra.resolver(prep, progreso)
+    prep = _gancho_ia(prep, d, est["tema"], progreso)
     sfx = audio.generar_sfx(video.eventos_sfx(prep, info), info["duracion"], d / "sfx.wav") if config.SFX else None
     audio.mezclar(voz_mix, d / "musica.wav", d / "mezcla.wav", sfx)
     sin_foto = [e for e in prep if e.get("sin_foto")]
     if sin_foto:
-        alertas.append("%d foto(s) no se encontraron en Pexels y se cambiaron por ilustraciones." % len(sin_foto))
+        alertas.append("%d imagen(es) reales no se encontraron y se cambiaron por dibujos." % len(sin_foto))
     progreso("Montando el video (unos minutos; puedes seguir usando el PC)…")
     g = dict(g, aviso_corto=config.AVISOS_CORTOS.get(est["categoria"], ""))        # etiqueta discreta solo en la tarjeta final
     video.renderizar(g, info, d / "mezcla.wav", d / "video.mp4", est["semilla"],
@@ -325,6 +406,13 @@ def hoja_revision(est):
         L += ["**Resumen en una oración:** " + g["resumen"], ""]
     if est.get("alertas"):
         L += ["## Alertas", ""] + ["- " + a for a in est["alertas"]] + [""]
+    try:
+        from . import calidad
+        L += calidad.informe(g, est["tema"], g.get("estilo") == "tutorial", est.get("duracion")).split("\n") + [""]
+        if g.get("advertencias"):
+            L += ["**Arché no logró cumplir esto tras 3 intentos (decide tú):**"] + ["- " + str(a) for a in g["advertencias"]] + [""]
+    except Exception:
+        pass
     L += ["## Lo que tienes que comprobar (con la fuente abierta)", ""]
     if inf.get("ok"):
         L.append("✅ Comprobación automática: cada cifra y cada cita aparece escrita en las fuentes descargadas.")
@@ -348,7 +436,7 @@ def hoja_revision(est):
     for im in est.get("imagenes", []):
         if im["tipo"] == "foto" and im.get("credito"):
             c = im["credito"]
-            L.append("- [%s] foto «%s» — %s (Pexels) %s" % (im["sec"], im["busqueda"], c.get("fotografo", "?"), c.get("pagina", "")))
+            L.append("- [%s] imagen real «%s» — %s (%s%s) %s" % (im["sec"], im["busqueda"], c.get("fotografo", "?"), c.get("fuente", "Pexels"), (", " + c["licencia"]) if c.get("licencia") else "", c.get("pagina", "")))
         else:
             L.append("- [%s] %s: %s" % (im["sec"], im["tipo"], im.get("titulo") or im.get("icono") or "—"))
     L += ["", "_La comprobación automática solo ve que la cifra esté escrita en la página; no sabe si el video la interpreta bien. "
@@ -423,7 +511,7 @@ def aprobar(vid, confirmo_datos=False, acepto_sin_verificar=False, acepto_sin_to
         shutil.copy2(d / nombre, dest / nombre)
     g = est["guion"]
     fuentes_txt = "\n".join("- %s: %s" % (f["nombre"], f["url"]) for f in est.get("fuentes", []))
-    creditos = "\n".join("- %s (Pexels): %s" % (i["credito"].get("fotografo", "?"), i["credito"].get("pagina", ""))
+    creditos = "\n".join("- %s (%s%s): %s" % (i["credito"].get("fotografo", "?"), i["credito"].get("fuente", "Pexels"), (", " + i["credito"]["licencia"]) if i["credito"].get("licencia") else "", i["credito"].get("pagina", ""))
                          for i in est.get("imagenes", []) if i.get("credito"))
     publicacion = "%s\n\n%s\n\nFuentes:\n%s\n\n%s%s\n\nHecho con voz sintética." % (
         g.get("titulo_publicacion", est["tema"]), (g.get("descripcion", "") + (("\n\n" + g["aviso"]) if g.get("aviso") else "")), fuentes_txt or "(sin fuentes descargadas)",

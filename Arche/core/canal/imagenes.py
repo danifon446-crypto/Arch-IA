@@ -31,7 +31,7 @@ def clave_pexels():
 
 
 def fotos_disponibles():
-    return bool(simulador_fotos or clave_pexels())
+    return bool(simulador_fotos or clave_pexels() or getattr(config, "FOTOS_WIKIMEDIA", True))
 
 
 def entonar(img):
@@ -53,6 +53,40 @@ def _cubrir(img, w, h):
     img = img.resize((max(w, int(img.width * r + 0.5)), max(h, int(img.height * r + 0.5))), Image.LANCZOS)
     x, y = (img.width - w) // 2, (img.height - h) // 2
     return img.crop((x, y, x + w, y + h))
+
+
+def _enmarcar(foto, titulo="", credito=None):
+    """Foto real del tema en una tarjeta con fondo desenfocado (sirve para fotos horizontales y esquemas), con título y crédito."""
+    from PIL import ImageDraw, ImageFilter
+    from .util import fuente, fuente_titulo
+    foto = foto.convert("RGB")
+    bg = entonar(_cubrir(foto.copy(), W, H).filter(ImageFilter.GaussianBlur(30)))
+    zx0, zx1, zy0, zy1 = 50, W - 50, 300, 1290
+    r = min((zx1 - zx0) / foto.width, (zy1 - zy0) / foto.height)
+    w, h = int(foto.width * r), int(foto.height * r)
+    foto = foto.resize((w, h), Image.LANCZOS)
+    x, y = (W - w) // 2, zy0 + (zy1 - zy0 - h) // 2
+    sombra = Image.new("RGBA", (w + 80, h + 80), (0, 0, 0, 0))
+    ImageDraw.Draw(sombra).rounded_rectangle((40, 50, w + 40, h + 50), radius=30, fill=(0, 0, 0, 150))
+    sombra = sombra.filter(ImageFilter.GaussianBlur(18))
+    bg.paste(sombra, (x - 40, y - 40), sombra)
+    mascara = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mascara).rounded_rectangle((0, 0, w - 1, h - 1), radius=28, fill=255)
+    bg.paste(foto, (x, y), mascara)
+    d = ImageDraw.Draw(bg)
+    d.rounded_rectangle((x - 3, y - 3, x + w + 3, y + h + 3), radius=30, outline=P["naranja"], width=4)
+    if titulo:
+        ft = fuente_titulo(66)
+        t = titulo.upper()[:34]
+        tw = d.textlength(t, font=ft)
+        d.text(((W - tw) / 2, 190), t, font=ft, fill=(255, 255, 255), stroke_width=3, stroke_fill=(10, 8, 8))
+    if credito:
+        txt = "Imagen: %s%s%s" % (credito.get("fuente", ""), " · " + credito["fotografo"][:40] if credito.get("fotografo") else "",
+                                 " · " + credito["licencia"] if credito.get("licencia") else "")
+        fc = fuente(22)
+        tw = d.textlength(txt, font=fc)
+        d.text(((W - tw) / 2, min(y + h + 16, 1330)), txt, font=fc, fill=(150, 146, 142))
+    return bg
 
 
 def _host_ok(url):
@@ -103,11 +137,23 @@ def buscar_foto(consulta, usadas):
     return None
 
 
+TEMA_FILTRO = {"tokens": set()}       # palabras del tema (español e inglés): una foto debe tratar de ellas, no de otra cosa (un cerebro en un video de robots)
+
+
+def _relevante(busqueda, titulo=""):
+    toks = TEMA_FILTRO["tokens"]
+    if not toks:
+        return True
+    from .util import normalizar
+    palabras = {w[:6] for w in normalizar("%s %s" % (busqueda, titulo)).split() if len(w) >= 4}
+    return bool(palabras & {t[:6] for t in toks})
+
+
 def preparar(carpeta, lista, progreso=lambda m: None):
     """Descarga las fotos y deja cada escena lista. Una foto sin resultado pasa a ser una ilustración."""
     dest = carpeta / "imagenes"
     dest.mkdir(parents=True, exist_ok=True)
-    usadas, salida = set(), []
+    usadas, usadas_wiki, salida = set(), set(), []
     for i, e in enumerate(lista):
         e = dict(e)
         if e.get("tipo") == "foto":
@@ -118,14 +164,32 @@ def preparar(carpeta, lista, progreso=lambda m: None):
                 e["archivo"], e["credito"] = str(ruta), leer_json(cred, None)
             else:
                 progreso("Buscando foto %d de %d…" % (i + 1, len(lista)))
-                r = simulador_fotos(e.get("busqueda", ""), i) if simulador_fotos else buscar_foto(e.get("busqueda", ""), usadas)
+                r = simulador_fotos(e.get("busqueda", ""), i) if simulador_fotos else None
+                real = False
+                if not r and not _relevante(e.get("busqueda", ""), e.get("titulo", "")):
+                    progreso("La foto «%s» no trata del tema; la cambio por un dibujo." % str(e.get("busqueda", ""))[:40])
+                    e.update(tipo="ilustracion", objeto=e.get("titulo") or e.get("busqueda") or "", sin_foto=True)
+                    salida.append(e)
+                    continue
+                if not r and getattr(config, "FOTOS_WIKIMEDIA", True):          # primero lo REAL: la cosa de la que habla el video
+                    from . import wikimedia
+                    r = wikimedia.buscar_imagen(e.get("busqueda", ""), usadas_wiki, filtro=TEMA_FILTRO["tokens"] or None)
+                    real = bool(r)
+                if not r:
+                    r = buscar_foto(e.get("busqueda", ""), usadas)
                 if r:
                     foto, credito = r
-                    entonar(_cubrir(foto.convert("RGB"), int(W * ZOOM), int(H * ZOOM))).save(ruta, quality=90)
+                    if real:
+                        marco = _enmarcar(foto, e.get("titulo", ""), credito)
+                        marco.resize((int(W * ZOOM), int(H * ZOOM)), Image.LANCZOS).save(ruta, quality=92)
+                    else:
+                        entonar(_cubrir(foto.convert("RGB"), int(W * ZOOM), int(H * ZOOM))).save(ruta, quality=90)
                     escribir_json(cred, credito)
                     e["archivo"], e["credito"] = str(ruta), credito
-                else:                                    # sin foto: ilustración con su icono y título
-                    e["tipo"] = "icono"
+                else:                                    # sin foto: se intenta un dibujo del objeto; si no, ilustración con icono
+                    obj = e.get("busqueda") or e.get("titulo") or ""
+                    e["tipo"] = "ilustracion"
+                    e["objeto"] = e.get("titulo") or obj
                     e["sin_foto"] = True
         salida.append(e)
     return salida

@@ -82,6 +82,14 @@ def _groq(sistema, usuario):
     if "propones temas" in sistema.lower():
         return {"temas": [{"tema": "Cómo funciona la garantía extendida de un celular", "categoria": "legal",
                            "alcance": "Global"}]}
+    if "ilustrador técnico que primero PLANEA" in sistema:      # aprender.py pide un plan
+        return {"partes": [{"nombre": "Entradas", "pieza": "interruptor", "zona": "izq", "funcion": "dan 0 o 1"}],
+                "composicion": "entradas a la izquierda, bloque al centro, salida a la derecha", "proporciones": "el bloque central es lo más grande"}
+    if "ilustrador" in sistema.lower() and ("OBJETO:" in usuario or "ESCENA (" in usuario):  # aprender.py / ilustra.py piden piezas
+        from .simulacro_temas import DIB_AND, DIB_TABLA, DIB_CHIP
+        u = usuario.lower()
+        d = DIB_TABLA if "tabla" in u else DIB_CHIP if "7408" in u or "cuatro" in u else DIB_AND
+        return dict(d, objeto="simulacro")
     base = GUION
     if estado.get("clave"):
         from .simulacro_temas import TEMAS
@@ -119,6 +127,9 @@ def activar(cifra_falsa_primera_vez=False, clave=None):
     imagenes.simulador_fotos = _foto_falsa
     os.environ["ARCHE_CANAL_VOZ"] = "prueba"
     estado.update(falsa_primera_vez=cifra_falsa_primera_vez, llamadas=0, clave=clave)
+    from . import guion as _G
+    from .simulacro_temas import TIPOS
+    _G.FORZAR_TIPO[0] = TIPOS.get(clave)
     groq.simulador = _groq
     fuentes.buscar = lambda *a, **k: ["https://www.who.int/simulacro"]
     fuentes.descargar_varias = lambda urls, max_ok=3, tema="": [

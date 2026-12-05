@@ -21,6 +21,7 @@ class ErrorGroq(Exception):
 simulador = None            # las pruebas ponen aquí una función (sistema, usuario) -> dict
 _descubiertos = None        # lista cacheada de modelos de la cuenta
 _sin_formato_json = set()   # modelos que no aceptan response_format
+_sin_razonamiento = set()   # modelos que no aceptan reasoning_effort
 
 
 def clave():
@@ -149,6 +150,11 @@ def pedir_json(sistema, usuario, temperatura=0.7, max_tokens=2200):
                                    {"role": "user", "content": usuario}]}
             if modelo not in _sin_formato_json:
                 cuerpo["response_format"] = {"type": "json_object"}
+            if modelo not in _sin_razonamiento:               # los modelos que «piensan» gastan la salida pensando y devuelven vacío: pensar poco
+                if "gpt-oss" in modelo:
+                    cuerpo["reasoning_effort"] = "low"
+                elif "qwen" in modelo:
+                    cuerpo["reasoning_effort"] = "none"
             try:
                 r = requests.post(BASE + "/chat/completions", headers=_cabeceras(), json=cuerpo, timeout=90)
             except requests.RequestException as e:
@@ -169,6 +175,9 @@ def pedir_json(sistema, usuario, temperatura=0.7, max_tokens=2200):
                 _descubiertos = None
                 errores.append("%s: Groq respondió %s: %s" % (modelo, r.status_code, detalle))
                 break                                   # siguiente modelo
+            if r.status_code == 400 and "reasoning" in r.text.lower() and modelo not in _sin_razonamiento:
+                _sin_razonamiento.add(modelo)
+                continue
             if r.status_code == 400:
                 errores.append("%s: 400 %s" % (modelo, detalle))
                 if "response_format" in r.text or "json" in r.text.lower():

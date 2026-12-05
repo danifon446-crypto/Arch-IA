@@ -65,7 +65,7 @@ def planificar_escenas(lista, info):
             if t is None and anc:
                 for j in range(pos, len(toks) - len(anc) + 1):
                     if toks[j:j + len(anc)] == anc:
-                        t, pos = max(a, sp[j]["t0"] - 0.15), j + 1
+                        t, pos = max(a, sp[j]["t0"] - 0.5), j + 1       # la imagen sale un poco ANTES de que la voz la nombre
                         break
             starts.append(parejo[i] if t is None else t)
         buenos = all(starts[i + 1] - starts[i] >= MIN_ESCENA for i in range(n - 1)) and b - starts[-1] >= MIN_ESCENA
@@ -137,6 +137,8 @@ def eventos_sfx(lista, info):
             ev += [(t0, "golpe"), (t0 + 0.04, "alarma")]
         else:
             ev.append((t0, "golpe" if k == 0 else "whoosh"))
+        from . import escenas4
+        ev += [(t0 + t, k_) for t, k_ in escenas4.momentos_sfx(e, t1 - t0)]
         if tipo == "cifra":
             ev.append((t0 + 0.10, "impacto"))
         elif tipo == "comparar":
@@ -176,6 +178,7 @@ class Montador:
         fuente_txt = ("FUENTE · " + guion["fuente_corta"]) if guion.get("fuente_corta") else ""
         self.nota_dato = subs.capa_nota(fuente_txt) if fuente_txt else None
         self.nota_aviso = subs.capa_nota(guion["aviso"]) if guion.get("aviso") and config.AVISO_EN_VIDEO else None
+        self.tutorial = guion.get("estilo") == "tutorial"
         self.etiqueta_aviso = subs.capa_aviso(guion["aviso_corto"]) if guion.get("aviso_corto") else None
         self.ondas = [self.lim[s][0] for s in self.lim]
         self.plan = planificar_escenas(lista or [], info)
@@ -200,17 +203,17 @@ class Montador:
         if not self.plan:
             return fondo
         e = self.plan[i]
-        if e.get("tipo") != "foto":
+        if e.get("tipo") not in ("foto", "ia"):
             self.orbe.dibujar_chispas(fondo, t, nivel)
         return escenas.dibujar(e, t - e["t0"], fondo, nivel, e["t1"] - e["t0"], i)
 
     def _camara(self, f, i, t):
         """Zoom lento durante toda la escena, y un golpe de zoom al entrar (más fuerte en la primera: engancha)."""
         e = self.plan[i]
-        if e.get("tipo") == "foto":
+        if e.get("tipo") in ("foto", "ia"):
             return f
         tl, dur = t - e["t0"], max(e["t1"] - e["t0"], 0.1)
-        fija = e.get("tipo") in ("pregunta", "alerta")   # el quiz y la alerta no se agrandan: se leen enteros
+        fija = e.get("tipo") in ("pregunta", "alerta") or (self.tutorial and e.get("tipo") not in ("resultado",) or (self.tutorial and i > 0))   # el quiz y la alerta no se agrandan: se leen enteros
         z = 1.0 + (0.0 if fija else 0.05 * min(tl / dur, 1.0))
         z += (0.24 * (1 - escenas.suave(tl / 0.40))) if i == 0 else (0.0 if fija else 0.05 * (1 - escenas.suave(tl / 0.25)))
         if tl >= MICRO and not fija:                                  # micro-corte: ninguna escena se queda quieta más de ~2 s
@@ -234,7 +237,17 @@ class Montador:
             self.opos = [tx, ty]
         self.opos[0] += (tx - self.opos[0]) * 0.11
         self.opos[1] += (ty - self.opos[1]) * 0.11
-        ox, oy = self.opos[0], self.opos[1] + 14 * math.sin(t * 2.0)
+        e_act = self.plan[i] if self.plan else {}
+        tl_e = t - e_act.get("t0", 0.0)
+        hop = max(0.0, 1 - tl_e / 0.45) ** 2 * 46 * abs(math.cos(tl_e * 11))             # salta al entrar cada escena, como quien presenta
+        fest = e_act.get("tipo") == "resultado"                                           # celebra cuando funciona
+        ox = self.opos[0] + (10 * math.sin(t * 2.2) if fest else 0)
+        oy = self.opos[1] + 14 * math.sin(t * 2.0) - hop - (22 * abs(math.sin(t * 5)) if fest else 0)
+        if foco:                                                                          # se inclina hacia lo que explica cuando habla fuerte
+            dx0, dy0 = foco[0] - ox, foco[1] - oy
+            L0 = max(math.hypot(dx0, dy0), 1.0)
+            inc = 26 * min(1.0, nivel * 1.5)
+            ox, oy = ox + dx0 / L0 * inc, oy + dy0 / L0 * inc
         if foco:
             dx, dy = foco[0] - ox, foco[1] - oy
             L = math.hypot(dx, dy)
@@ -254,7 +267,15 @@ class Montador:
                           fill=config.PALETA["naranja"])
         x0 = int(min(max(ox - ORBE_TAM / 2, 0), W - ORBE_TAM))
         y0 = int(min(max(oy - ORBE_TAM / 2, 0), H - ORBE_TAM))
-        f.paste(self.orbe.dibujar(t, nivel, self.ondas, fondo=f.crop((x0, y0, x0 + ORBE_TAM, y0 + ORBE_TAM))), (x0, y0))
+        img_o = self.orbe.dibujar(t, nivel, self.ondas, fondo=f.crop((x0, y0, x0 + ORBE_TAM, y0 + ORBE_TAM)))
+        f.paste(img_o, (x0, y0))
+        if fest and tl_e < 2.5:                                                           # chispas de celebración
+            dd = ImageDraw.Draw(f)
+            for k in range(10):
+                ang = k * 0.628 + tl_e * 2
+                r = 90 + 160 * min(1.0, tl_e / 0.9) * (0.6 + 0.4 * ((k * 7) % 5) / 4)
+                dd.ellipse((ox + math.cos(ang) * r - 7, oy + math.sin(ang) * r - 7, ox + math.cos(ang) * r + 7, oy + math.sin(ang) * r + 7),
+                           fill=(255, 190, 90) if k % 2 else (255, 120, 50))
 
     def cuadro(self, t, nivel):
         i = self._indice(t)
@@ -286,7 +307,15 @@ class Montador:
         xf = bx0 + (bx1 - bx0) * min(1.0, t / max(self.info["duracion"], 1))
         d.rounded_rectangle((bx0, by, max(bx0 + 8, xf), by + 8), radius=4, fill=config.PALETA["naranja"])
         d.ellipse((xf - 9, by - 5, xf + 9, by + 13), fill=(255, 220, 190))
-        if sec in self.chips:
+        if self.plan and self.plan[i].get("paso"):          # barra de pasos: va encima, sin el zoom de la cámara
+            from . import escenas4
+            escenas4.pasos_marca(f, self.plan[i], t - self.plan[i]["t0"])
+        rot = (self.plan[i].get("rotulo") if self.plan else "") or ""
+        if rot:                                           # rótulo propio de la escena (p. ej. «PASO 2 DE 4»)
+            if rot not in self.chips:
+                self.chips[rot] = subs.capa_chip(rot)
+            _pegar(f, subs.con_alfa(self.chips[rot], k), W / 2, Y_CHIP)
+        elif sec in self.chips:
             _pegar(f, subs.con_alfa(self.chips[sec], k), W / 2, Y_CHIP)
         self._guia(f, i, t, nivel)
         g = subs.grupo_en(self.grupos, t)
@@ -302,7 +331,7 @@ class Montador:
                 capa = capa.resize((int(capa.width * k), int(capa.height * k)), Image.BILINEAR)
             _pegar(f, capa, W / 2, Y_SUBS + self._cache[1].height / 2)
         if self.etiqueta_aviso is not None and sec == "cierre":      # aviso de temas sensibles: discreto y solo al final
-            _pegar(f, subs.con_alfa(self.etiqueta_aviso, 0.7 * escenas.suave((t - ini - 0.3) / 0.5)), W / 2, 300)
+            _pegar(f, subs.con_alfa(self.etiqueta_aviso, 0.55 * escenas.suave((t - ini - 0.3) / 0.5)), W / 2, 1850)
         nota = self.nota_dato if sec == "dato" else self.nota_aviso if sec in ("usalo", "cierre") else None
         if nota is not None:
             _pegar(f, nota, W / 2, Y_NOTA)

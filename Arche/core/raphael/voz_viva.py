@@ -102,25 +102,7 @@ def es_cierre(texto_norm):
     return bool(_CIERRE.match((texto_norm or "").strip(" .,!?¿¡")))
 
 
-def _mel_filtros(n_fft, sr, n_mel=26):
-    import numpy as np
-
-    def hz_a_mel(h):
-        return 2595 * np.log10(1 + h / 700.0)
-
-    def mel_a_hz(m):
-        return 700 * (10 ** (m / 2595.0) - 1)
-
-    mels = np.linspace(hz_a_mel(80), hz_a_mel(sr / 2 - 200), n_mel + 2)
-    bins = np.floor((n_fft + 1) * mel_a_hz(mels) / sr).astype(int)
-    filtros = np.zeros((n_mel, n_fft // 2 + 1))
-    for i in range(1, n_mel + 1):
-        a, b, c = bins[i - 1], bins[i], bins[i + 1]
-        for k in range(a, b):
-            filtros[i - 1, k] = (k - a) / max(1, b - a)
-        for k in range(b, c):
-            filtros[i - 1, k] = (c - k) / max(1, c - b)
-    return filtros
+from core.nucleo.voz_viva import _mel_filtros  # era una copia idéntica: se usa la de core/nucleo/voz_viva.py
 
 
 def huella_de(audio, sr=16000):

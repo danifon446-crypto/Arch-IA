@@ -6,6 +6,7 @@ dibujar(escena, tl, fondo, nivel) pinta la escena sobre `fondo` (RGB 1080×1920)
 Tipos: titular (gancho) · icono · flujo · hub · anatomia · proceso · cifra · barras · lista · pasos · comparar · foto
 """
 import math
+import os
 import re
 
 import numpy as np
@@ -275,12 +276,19 @@ def _lista(f, e, tl, nivel, numerada=False):
     items = [str(x) for x in e.get("items", [])][:4]
     if not items:
         return _icono(f, e, tl, nivel)
-    _barra_titulo(f, e, tl, 510)
+    from . import escenas4
+    if e.get("titulo"):
+        escenas4._titular(f, e, tl, 330)
     n = len(items)
     y0 = 880 - (n - 1) * 90
+    t_todos = (n - 1) * 0.7 + 0.45
+    ya = int((tl - t_todos) / 1.2) % n if tl > t_todos else -1        # cuando ya salieron todas, el resalte va pasando de una a otra: nada se queda quieto
     for i, t in enumerate(items):
         a = suave((tl - i * 0.7) / 0.45)
-        pegar(f, _fila(e, i, t, numerada), CX + (1 - a) * 90, y0 + i * 180, a)
+        activa = (i == ya)
+        if activa:
+            brillo(f, CX, y0 + i * 180, 420, 0.35, "")
+        pegar(f, _fila(e, i, t, numerada), CX + (1 - a) * 90, y0 + i * 180, a * (1.0 if (ya < 0 or activa) else 0.6), 1.04 if activa else 1.0)
 
 
 def _comparar(f, e, tl, nivel):
@@ -375,7 +383,7 @@ def _hub(f, e, tl, nivel):
     if e.get("efecto") == "ondas":
         ondas(f, CX, cy, tl, 150, 480)
     ang0 = -90 if n % 2 else -90 + 180 / n
-    pts = [(CX + 350 * math.cos(math.radians(ang0 + 360 * i / n)), cy + 340 * math.sin(math.radians(ang0 + 360 * i / n)))
+    pts = [(CX + 285 * math.cos(math.radians(ang0 + 360 * i / n)), cy + 340 * math.sin(math.radians(ang0 + 360 * i / n)))
            for i in range(n)]
     d = ImageDraw.Draw(f)
     for i, (px, py) in enumerate(pts):
@@ -398,7 +406,7 @@ def _hub(f, e, tl, nivel):
         dl = 0.3 + i * 0.45
         a = suave((tl - dl) / 0.4)
         pegar_icono(f, items[i].get("icono", "hexagono"), px, py, 210, min(1, a * 3), rebote((tl - dl) / 0.5), items[i].get("color", ""))
-        pegar(f, capa_texto(items[i].get("texto", ""), 40, TEXTO, 300, 2, 26, 4), px, py + 140, suave((tl - dl - 0.2) / 0.35))
+        pegar(f, capa_texto(items[i].get("texto", ""), 40, TEXTO, 250, 2, 26, 4), px, py + 140, suave((tl - dl - 0.2) / 0.35))
 
 
 def _anatomia(f, e, tl, nivel):
@@ -503,12 +511,46 @@ def _foto(e, tl, dur, i_escena):
 
 
 def dibujar(e, tl, fondo, nivel=0.0, dur=5.0, i_escena=0):
+    return _dibujar(e, tl, fondo, nivel, dur, i_escena)
+
+
+_CLIPS = {}
+
+
+def _clip_ia(e, tl, fondo):
+    """Reproduce el clip generado por IA (carpeta de fotogramas a 24 fps) a pantalla completa; si se acaba, va y viene."""
+    import glob
+    ruta = e["clip"]
+    fr = _CLIPS.get(ruta)
+    if fr is None:
+        fr = _CLIPS[ruta] = sorted(glob.glob(os.path.join(ruta, "f*.jpg")))
+    if not fr:
+        return fondo
+    n = len(fr)
+    k = int(max(tl, 0) * 24)
+    k = k % (2 * n - 2) if n > 1 else 0
+    if n > 1 and k >= n:
+        k = 2 * n - 2 - k
+    im = Image.open(fr[k]).convert("RGB")
+    return _cubrir_pantalla(im)
+
+
+def _cubrir_pantalla(im):
+    s = max(W / im.width, H / im.height)
+    im = im.resize((int(im.width * s) + 1, int(im.height * s) + 1), Image.BILINEAR)
+    x, y = (im.width - W) // 2, (im.height - H) // 2
+    return im.crop((x, y, x + W, y + H))
+
+
+def _dibujar(e, tl, fondo, nivel=0.0, dur=5.0, i_escena=0):
     """Pinta la escena `e` en el instante `tl`. Devuelve la imagen resultante (RGB W×H)."""
     tipo = e.get("tipo", "icono")
     FOCO["p"] = None
     FOCO["lado"] = None
     if tipo == "foto" and e.get("archivo"):
         return _foto(e, tl, dur, i_escena)
+    if tipo == "ia" and e.get("clip"):
+        return _clip_ia(e, tl, fondo)
     from . import escenas2, escenas3
     if tipo == "alerta":
         escenas3.alerta(fondo, e, tl)
@@ -520,6 +562,10 @@ def dibujar(e, tl, fondo, nivel=0.0, dur=5.0, i_escena=0):
         return fondo
     if tipo == "vineta":
         escenas3.vineta(fondo, e, tl, dur)
+        return fondo
+    if tipo in ("ventana", "codigo", "tecla", "resultado", "proximo", "editor", "navegador"):
+        from . import escenas4
+        getattr(escenas4, tipo)(fondo, e, tl, dur)
         return fondo
     if tipo == "ilustracion" and e.get("dibujo"):
         from . import ilustra

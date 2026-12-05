@@ -62,10 +62,19 @@ def _col(v):
 
 def validar(spec, _sub=False):
     """Devuelve un dibujo limpio o None si no sirve (menos de 5 formas válidas)."""
+    if isinstance(spec, dict) and isinstance(spec.get("piezas"), list):      # armado con piezas de piezas.py
+        from . import piezas
+        arm = piezas.armar(spec)
+        if not arm:
+            return None
+        for k in ("interior", "alias"):
+            if k in spec:
+                arm[k] = spec[k]
+        spec = arm
     if not isinstance(spec, dict) or not isinstance(spec.get("formas"), list):
         return None
     formas = []
-    for f in spec["formas"][:60]:
+    for f in spec["formas"][:150]:
         if not isinstance(f, dict) or f.get("t") not in TIPOS:
             continue
         t = f["t"]
@@ -73,6 +82,9 @@ def validar(spec, _sub=False):
         for k in ("c", "b"):
             if k in f:
                 g[k] = f[k] if isinstance(f[k], (str, list)) else None
+        if f.get("an") == "gira":
+            g.update(an="gira", pid=int(_num(f.get("pid"), 0)), gx=_num(f.get("gx")), gy=_num(f.get("gy")), gr=_num(f.get("gr"), 10, 1, 80),
+                     sg=-1 if f.get("sg") == -1 else 1)
         g["g"] = _num(f.get("g", 1.0 if t not in ("l", "a") else 1.6), 1.0, 0.0, 12.0)
         g["al"] = _num(f.get("al", 1.0), 1.0, 0.0, 1.0)
         if t == "rr":
@@ -106,6 +118,10 @@ def validar(spec, _sub=False):
             etiquetas.append({"texto": str(et["texto"])[:30], "x": _num(et.get("x", 50), 50, 0, 100),
                               "y": _num(et.get("y", 50), 50, 0, 100)})
     res = {"objeto": str(spec.get("objeto", ""))[:40], "formas": formas, "etiquetas": etiquetas}
+    if spec.get("movimiento") in ("rodar", "balanceo"):
+        res["movimiento"] = spec["movimiento"]
+        if spec.get("suelo") is not None:
+            res["suelo"] = _num(spec.get("suelo"), 98, 0, 120)
     if isinstance(spec.get("interior"), dict) and not _sub:
         inte = validar(spec["interior"], _sub=True)
         if inte:
@@ -190,7 +206,39 @@ EJEMPLO_DIBUJO = {"objeto": "pila", "formas": [
     "etiquetas": [{"texto": "Polo negativo", "x": 29, "y": 56}, {"texto": "Polo positivo", "x": 82, "y": 50}]}
 
 
-def generar(objeto, partes=None, progreso=lambda m: None, interior_de=None):
+def _sistema_piezas():
+    from . import piezas
+    ej = json.dumps(biblioteca().get("robot bipedo con ruedas") or {}, ensure_ascii=False)
+    return ("Eres un ilustrador técnico. ARMAS un aparato o sistema con PIEZAS ya dibujadas, no con formas sueltas. Todo en un cuadrado de 0 a 100 "
+            "(x a la derecha, y hacia abajo); el conjunto llena el cuadrado y está centrado.\n"
+            "Piezas disponibles: %s, y \"barra\" (tubo entre dos puntos: usa x1,y1,x2,y2 y g=grosor; sirve para piernas, brazos, ejes y soportes).\n"
+            "Cada pieza: {\"p\":nombre,\"x\":centro,\"y\":centro,\"s\":tamaño (4 a 100),\"rot\":grados opcional,\"c\":color,\"etiqueta\":\"nombre de la parte\" opcional}. "
+            "\"red_neuronal\" acepta \"capas\":[3,5,2]; cualquier pieza acepta \"texto\":\"AND\" (máx. 8 letras, escrito encima: «7408» en un chip); \"tabla\" acepta \"textos\":[15 textos cortos por filas, 3 columnas x 5 filas, la primera fila es el encabezado]. Colores: naranja, rojo, gris, gris_claro, gris_osc, blanco, verde, azul, ambar, cobre, oro.\n"
+            "REGLAS: dibuja el objeto REAL del tema con sus partes reales (si es un robot: cuerpo, sensores, controlador, motores, ruedas; si es un aparato: sus componentes), "
+            "nunca una persona, una casa ni un icono genérico. Entre 6 y 16 piezas; lo grande primero (cuerpo/chasis), luego lo que va sobre él. "
+            "\"enlaces\": [{\"de\":índice de pieza,\"a\":índice,\"c\":color}] para cables o flujo entre piezas (el índice es la posición en \"piezas\", desde 0). "
+            "Pon \"etiqueta\" en 3 a 5 piezas (máx. 3 palabras) con las partes que se van a explicar.\n"
+            "Responde SOLO con JSON: {\"objeto\":\"nombre\",\"piezas\":[...],\"enlaces\":[...]}\n"
+            "EJEMPLO (otro objeto): %s") % (", ".join(sorted(k for k in piezas.PIEZAS)), ej)
+
+
+_LIBRE = ("\nESTO ES UNA ESCENA, no un objeto aislado: dibuja lo que describe la frase, con TODOS los elementos que menciona y cómo se relacionan "
+          "(p. ej. «un robot recorriendo una pista dentro de la pantalla de un simulador, con una gráfica de error» = pantalla grande + pista + robot "
+          "pequeño sobre la pista + grafica + enlaces). Piezas extra para esto: grafica, pista, onda, codigo, barras, mundo, candado, documento, "
+          "servidor, nube, flecha, compuerta (símbolo lógico con \"texto\":\"AND\"), tabla (con \"textos\"), interruptor, bombilla. Usa \"flecha\" o \"enlaces\" para mostrar el flujo (de dónde a dónde va la información). Rotula 3 a 5 elementos.")
+
+
+def piezas_a_dibujo(spec, objeto):
+    from . import piezas
+    d = piezas.armar(spec) or {}
+    for k in ("movimiento", "suelo", "alias"):
+        if k in spec:
+            d[k] = spec[k]
+    d["objeto"] = objeto
+    return d
+
+
+def generar(objeto, partes=None, progreso=lambda m: None, interior_de=None, libre=False):
     """Pide a Groq que dibuje el objeto. Devuelve el dibujo validado (y lo guarda para reutilizarlo) o None."""
     from . import groq
     usuario = "OBJETO: %s\n" % objeto
@@ -204,9 +252,37 @@ def generar(objeto, partes=None, progreso=lambda m: None, interior_de=None):
     if partes:
         usuario += "PARTES QUE DEBEN ESTAR DIBUJADAS Y ROTULADAS: %s\n" % ", ".join(partes)
     usuario += "EJEMPLO DEL FORMATO (otro objeto, más simple de lo que se pide):\n" + json.dumps(EJEMPLO_DIBUJO, ensure_ascii=False)
-    for _ in range(2):
+    if not interior_de:                                  # aprende: recuerda, planea, dibuja, se critica y guarda CÓMO llegó
         try:
-            spec = groq.pedir_json(sistema, usuario, temperatura=0.35, max_tokens=3000)
+            from . import aprender
+            r = aprender.dibujar(objeto, partes, progreso)
+            if r and r["nota"] < aprender.UMBRAL and getattr(config, "MAESTRO_AUTO", True):
+                aprender.pedir_maestro(objeto, partes, progreso)      # con clave de Anthropic aprende al instante; si no, deja el pedido
+                ap = aprender.similares(objeto, partes, 1)
+                if ap and aprender.normalizar(ap[0]["objeto"]) == aprender.normalizar(objeto) and ap[0].get("spec"):
+                    r = {"spec": ap[0]["spec"], "nota": ap[0]["nota"]}
+            if r:
+                ok = validar(piezas_a_dibujo(r["spec"], objeto))
+                if ok:
+                    aprender.recordar(objeto, r, "yo") if ("receta" in r and not libre) else None
+                    ok["objeto"], ok["generado"] = objeto, True
+                    if not libre:
+                        try:
+                            guardar(objeto, dict(ok))
+                        except Exception:
+                            pass
+                    return ok
+        except Exception as ex:
+            progreso("Aprendizaje omitido (%s); uso el método simple." % str(ex)[:80])
+    for intento in range(3):
+        if intento < 2:                                  # primero: armado con piezas bien dibujadas; si falla, formas sueltas
+            sist_i = _sistema_piezas() + (_LIBRE if libre else "") + ("\nAhora arma la VISTA DE CORTE: SOLO los componentes INTERNOS reales, cada uno rotulable." if interior_de else "")
+            usr_i = "%s: %s\n%s" % ("ESCENA (UNA imagen que muestra exactamente esto)" if libre else "OBJETO", objeto,
+                                    ("PARTES QUE DEBEN ESTAR Y ROTULADAS: %s\n" % ", ".join(partes)) if partes else "")
+        else:
+            sist_i, usr_i = sistema, usuario
+        try:
+            spec = groq.pedir_json(sist_i, usr_i, temperatura=0.35, max_tokens=3000)
         except Exception as ex:                          # sin red, sin cuota…: se queda sin dibujo y la escena usa un icono
             progreso("No pude dibujar «%s» con Groq: %s" % (objeto, str(ex)[:100]))
             return None
@@ -221,10 +297,11 @@ def generar(objeto, partes=None, progreso=lambda m: None, interior_de=None):
         if ok:
             ok["objeto"] = objeto
             ok["generado"] = True
-            try:
-                guardar(objeto, dict(ok))
-            except Exception:
-                pass
+            if not libre:                                # las escenas libres son de UN video: no ensucian la biblioteca
+                try:
+                    guardar(objeto, dict(ok))
+                except Exception:
+                    pass
             return ok
         usuario += "\nTu dibujo anterior tenía menos de 5 formas válidas: dibuja más partes con las formas permitidas."
     return None
@@ -260,10 +337,10 @@ def resolver(escenas, progreso=lambda m: None):
     for e in escenas:
         if e.get("tipo") == "ilustracion" and not validar(e.get("dibujo")):
             obj = e.get("objeto") or e.get("titulo") or ""
-            spec = buscar(obj)
+            spec = None if e.get("libre") else buscar(obj)
             if not spec:
                 progreso("Dibujando «%s»…" % obj)
-                spec = generar(obj, e.get("etiquetas") or None, progreso)
+                spec = generar(obj, e.get("etiquetas") or None, progreso, libre=bool(e.get("libre")))
             e = dict(e)
             if spec and e.get("vista") == "interior":
                 if not spec.get("interior"):
@@ -334,12 +411,20 @@ def capas(spec, S=S_DIBUJO):
     clave = ("ilus", json.dumps(spec, sort_keys=True, ensure_ascii=False), S)
     c = _caches["img"].get(clave)
     if c is None:
-        c = [x for x in (_capa(f, S) for f in spec["formas"]) if x]
+        pares = [(f, _capa(f, S)) for f in spec["formas"]]
+        c = [x for _, x in pares if x]
+        _caches["img"][("ilusm",) + clave[1:]] = [f for f, x in pares if x]
         if len(_caches["img"]) > 400:
             for kk in [kk for kk in _caches["img"] if isinstance(kk, tuple) and kk and kk[0] == "ilus"][:-4]:
                 _caches["img"].pop(kk, None)
         _caches["img"][clave] = c
     return c
+
+
+def capas_meta(spec, S=S_DIBUJO):
+    """Las formas (con su animación) en el mismo orden que devuelve capas()."""
+    capas(spec, S)
+    return _caches["img"].get(("ilusm", json.dumps(spec, sort_keys=True, ensure_ascii=False), S)) or []
 
 
 def dibujo_png(spec, S=480):
@@ -374,10 +459,10 @@ def _encaje(spec):
         l = min(x for _, x, _ in L); t = min(y for _, _, y in L)
         rr = max(x + im.width for im, x, _ in L); b = max(y + im.height for im, _, y in L)
         w, h = max(rr - l, 1) / 320.0, max(b - t, 1) / 320.0           # fracción del cuadrado que ocupa el objeto
-        S = int(min(760 / w, 640 / h, 1500))
+        S = int(min(740 / w, 540 / h, 1500))
         S = max(S, 500)
         cx, cy = (l + rr) / 2 / 320.0 * S, (t + b) / 2 / 320.0 * S
-        r = _caches["img"][clave] = (S, int(CX - cx), int(810 - cy))
+        r = _caches["img"][clave] = (S, int(CX - cx), int(850 - cy))
     return r
 
 
@@ -428,22 +513,49 @@ def escena(f, e, tl, dur):
     pegar(f, capa_texto(titulo.upper(), 54, NARANJA, 900, 1, 34, 5), CX, 385, suave(tl / 0.3))
     brillo(f, CX, 800, 430, 0.30 + 0.06 * math.sin(tl * 2))
     L = capas(spec, S)
+    M = capas_meta(spec, S)
     n = max(len(L), 1)
-    Tb = min(1.7, max(0.8, dur * 0.35))
+    Tb = min(1.1, max(0.6, dur * 0.25))                  # se arma rápido: la voz ya está hablando
+    mov = spec.get("movimiento")
     cv = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    giros = {}
     for i, (im, x, y) in enumerate(L):
         s_i = 0.1 + i * Tb / n
         if tl < s_i:
             break
         p = (tl - s_i) / 0.22
         if p >= 1:
-            cv.alpha_composite(im, (int(x), int(y)))
+            m_i = M[i] if i < len(M) else {}
+            if mov and m_i.get("an") == "gira":
+                giros.setdefault(m_i["pid"], [m_i, []])[1].append((im, x, y))
+            else:
+                cv.alpha_composite(im, (int(x), int(y)))
         else:
             a = suave(p)
             esc = 0.88 + 0.12 * a
             c2 = im.resize((max(1, int(im.width * esc)), max(1, int(im.height * esc))), Image.BILINEAR)
             c2.putalpha(c2.getchannel("A").point(lambda v: int(v * a)))
             cv.alpha_composite(c2, (int(x + (im.width - c2.width) / 2), int(y + (im.height - c2.height) / 2)))
+    dx = 0.0
+    if mov:                                              # el objeto SE MUEVE: rueda de un lado a otro y se balancea
+        t_m = max(0.0, tl - 0.1 - Tb)
+        dx = S * 0.07 * math.sin(t_m * 1.15) * min(1.0, t_m / 0.8)
+        for pid, (m_i, partes) in giros.items():
+            lienzo = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+            for im, x, y in partes:
+                lienzo.alpha_composite(im, (int(x), int(y)))
+            ang = -math.degrees(dx / max(1.0, m_i["gr"] * S / 100.0)) * m_i.get("sg", 1)
+            lienzo = lienzo.rotate(ang, center=(m_i["gx"] * S / 100.0, m_i["gy"] * S / 100.0), resample=Image.BILINEAR)
+            cv.alpha_composite(lienzo)
+        base_y = (spec.get("suelo") or 98) * S / 100.0
+        cv = cv.rotate(1.6 * math.sin(t_m * 2.3) * min(1.0, t_m / 0.8), center=(S / 2.0, base_y), resample=Image.BILINEAR)
+        cv2 = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        cv2.alpha_composite(cv, (int(dx), 0)) if abs(dx) < S else None
+        cv = cv2
+    elif giros:
+        for pid, (m_i, partes) in giros.items():
+            for im, x, y in partes:
+                cv.alpha_composite(im, (int(x), int(y)))
     ets = spec.get("etiquetas", [])[:5]
     ts = _tiempos_etiquetas(e, len(ets), 0.1 + Tb + 0.15, dur)
     act = max([j for j, t in enumerate(ts) if tl >= t] or [-1])
@@ -456,13 +568,21 @@ def escena(f, e, tl, dur):
         px, py = (ant["x"] * S / 100.0, ant["y"] * S / 100.0) if ant else (S / 2.0, S / 2.0)
         fx, fy = px + (tx - px) * k, py + (ty - py) * k
         z = (1.0 if not ant else 1.18) + (0.18 if not ant else 0.0) * k
-        z = 1.0 + 0.18 * (k if not ant else 1.0)
+        z = 1.0 + 0.12 * (k if not ant else 1.0)
         cv = _foco_luz(cv, tx, ty, S * 0.17, 0.62 * k)
     if z > 1.001:
         cv = cv.resize((int(S * z), int(S * z)), Image.BILINEAR)
     # la esquina del lienzo se coloca para que el foco quede donde estaba (el zoom «entra» hacia la parte)
     cx0, cy0 = ox + fx - fx * z, oy + fy - fy * z
     f.paste(cv, (int(cx0), int(cy0)), cv)
+    if mov and spec.get("suelo") is not None:            # el suelo pasa en sentido contrario: se nota que avanza
+        y_s = cy0 + spec["suelo"] * S / 100.0 * z
+        dd = ImageDraw.Draw(f)
+        dd.line((CX - S / 2, y_s, CX + S / 2, y_s), fill=(110, 70, 40), width=4)
+        for k_ in range(-8, 9):
+            xk = CX + k_ * 70 - (dx * 0.0) + (-dx * 1.0) % 70 - 35
+            if abs(xk - CX) < S / 2:
+                dd.line((xk, y_s + 12, xk - 26, y_s + 12), fill=(90, 58, 34), width=4)
     if interior and tl < 1.0:                            # barrido tipo rayos X al entrar al corte
         yy = int(oy + (S + 40) * suave(tl / 0.9) - 20)
         ImageDraw.Draw(f).line((CX - S / 2, yy, CX + S / 2, yy), fill=(255, 190, 120), width=6)
@@ -486,7 +606,7 @@ def escena(f, e, tl, dur):
         lado, py = pos[j]
         ax, ay = cx0 + et["x"] * S / 100.0 * z, cy0 + et["y"] * S / 100.0 * z
         pil = _pildora(et["texto"], lado)
-        px = 30 + pil.width / 2 if lado == "izq" else 1050 - pil.width / 2
+        px = 78 + pil.width / 2 if lado == "izq" else 1002 - pil.width / 2
         p = suave((tl - ts[j]) / 0.3)
         ex = px + (pil.width / 2 if lado == "izq" else -pil.width / 2)
         qx, qy = ex + (ax - ex) * p, py + (ay - py) * p

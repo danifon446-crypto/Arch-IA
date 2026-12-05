@@ -270,11 +270,6 @@ def debe_parar():
     return bool(tarea and tarea.parar.is_set())
 
 
-def en_tarea():
-    """True si el código que llama está corriendo dentro de una tarea de fondo."""
-    return threading.get_ident() in _por_hilo
-
-
 def lanzar(orden):
     """Manda una orden a segundo plano. Devuelve la tarea creada."""
     orden = (orden or "").strip()

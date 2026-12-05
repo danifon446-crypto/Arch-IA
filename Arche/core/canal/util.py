@@ -127,5 +127,37 @@ def fuente(tam):
     return f
 
 
+_TITULO = ["C:\\Windows\\Fonts\\impact.ttf", "/System/Library/Fonts/Supplemental/Impact.ttf"]
+_MONO = [r"C:\Windows\Fonts\consolab.ttf", r"C:\Windows\Fonts\consola.ttf", "/System/Library/Fonts/Menlo.ttc",
+         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf"]
+
+
+def _cargar(cands, tam):
+    from PIL import ImageFont
+    for c in cands:
+        if os.path.exists(c):
+            try:
+                return ImageFont.truetype(c, tam)
+            except OSError:
+                continue
+    return None
+
+
+def fuente_titulo(tam):
+    """Tipografía condensada y pesada para los titulares (Anton, incluida en datos/fuentes; si falta, Impact o la normal)."""
+    clave = ("titulo", tam)
+    if clave not in _cache_fuentes:
+        propia = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "fuentes", "Anton-Regular.ttf")
+        _cache_fuentes[clave] = _cargar([propia] + _TITULO, tam) or fuente(tam)
+    return _cache_fuentes[clave]
+
+
+def fuente_mono(tam):
+    clave = ("mono", tam)
+    if clave not in _cache_fuentes:
+        _cache_fuentes[clave] = _cargar(_MONO, tam) or fuente(tam)
+    return _cache_fuentes[clave]
+
+
 def contar_palabras(texto):
     return len(re.findall(r"\w+", texto or "", flags=re.UNICODE))
