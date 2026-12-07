@@ -340,7 +340,7 @@ def _ruta_segura(rel):
 
 def _respaldar(rels):
     """Guarda la version actual de esos archivos. Devuelve el id del respaldo."""
-    id_resp = datetime.now().strftime("%Y%m%d_%H%M%S_") + hashlib.md5(str(rels).encode()).hexdigest()[:6]
+    id_resp = datetime.now().strftime("%Y%m%d_%H%M%S_") + hashlib.md5(str(rels).encode(), usedforsecurity=False).hexdigest()[:6]
     carpeta = os.path.join(CARPETA_RESPALDOS, id_resp)
     os.makedirs(carpeta, exist_ok=True)
     indice = {}
@@ -675,7 +675,7 @@ def anotar_no_se(tema, tipo="conocimiento", detalle=""):
                     item["detalle"] = detalle[-4000:]
                 _guardar(ARCH_NO_SE, lista)
                 return
-        lista.append({"id": hashlib.md5((tema + _ahora()).encode()).hexdigest()[:8], "tema": tema,
+        lista.append({"id": hashlib.md5((tema + _ahora()).encode(), usedforsecurity=False).hexdigest()[:8], "tema": tema,
                       "tipo": tipo, "detalle": detalle[-4000:], "veces": 1, "estado": "pendiente",
                       "primera": _ahora(), "ultima": _ahora()})
         _guardar(ARCH_NO_SE, lista[-500:])
@@ -1033,7 +1033,7 @@ def _mutar(padre):
             hija[c] = random.choice([e for e in _ESTILOS if e != padre[c]])
         else:
             hija[c] = not padre.get(c, False)
-    hija["id"] = hashlib.md5(json.dumps(hija, sort_keys=True).encode()).hexdigest()[:6]
+    hija["id"] = hashlib.md5(json.dumps(hija, sort_keys=True).encode(), usedforsecurity=False).hexdigest()[:6]
     return hija
 
 

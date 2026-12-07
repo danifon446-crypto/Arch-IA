@@ -150,7 +150,7 @@ def _texto_linea(rel, numero):
 
 def firma_de(tipo, rel, funcion, codigo_linea):
     base = f"{tipo}|{rel}|{funcion}|{codigo_linea}"
-    return hashlib.sha1(base.encode("utf-8")).hexdigest()[:10]
+    return hashlib.sha1(base.encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
 
 
 def _es_protegido(rel):

@@ -28,3 +28,4 @@ pypdf
 
 # Piezas 3D
 manifold3d
+defusedxml

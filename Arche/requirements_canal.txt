@@ -2,3 +2,4 @@ numpy
 pillow
 requests
 edge-tts
+resvg-py

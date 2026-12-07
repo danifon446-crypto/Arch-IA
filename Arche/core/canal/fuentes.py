@@ -11,6 +11,20 @@ from html.parser import HTMLParser
 
 from .util import normalizar
 
+
+def _xml_seguro(texto):
+    """Parsea XML remoto sin permitir DTD ni entidades (anti 'billion laughs')."""
+    import xml.etree.ElementTree as _ET
+    try:
+        from defusedxml.ElementTree import fromstring as _fromstring_seguro
+        return _fromstring_seguro(texto)
+    except ImportError:
+        muestra = texto.decode("utf-8", "ignore") if isinstance(texto, (bytes, bytearray)) else texto
+        mayus = muestra.upper()
+        if "<!DOCTYPE" in mayus or "<!ENTITY" in mayus:
+            raise ValueError("XML con DTD/entidades rechazado")
+        return _ET.fromstring(texto)
+
 FUERTES = (".gov", ".gov.co", ".gob.es", ".gob.mx", ".edu", ".edu.co", "who.int", "paho.org", "un.org",
            "europa.eu", "nih.gov", "cdc.gov", "nhs.uk", "mayoclinic.org", "nist.gov", "cisa.gov",
            "incibe.es", "banrep.gov.co", "haveibeenpwned.com", "owasp.org")
@@ -318,7 +332,7 @@ def _motor_arxiv(q):
                          params={"search_query": op.join("all:" + t for t in toks[:n]), "max_results": 3, "sortBy": "relevance"})
         if r.status_code != 200:
             raise RuntimeError("HTTP %s" % r.status_code)
-        for en in ET.fromstring(r.text).findall("a:entry", ns):
+        for en in _xml_seguro(r.text).findall("a:entry", ns):
             idu = (en.findtext("a:id", "", ns) or "").strip().replace("http://", "https://")
             resumen = " ".join((en.findtext("a:summary", "", ns) or "").split())
             titulo = " ".join((en.findtext("a:title", "", ns) or "").split())

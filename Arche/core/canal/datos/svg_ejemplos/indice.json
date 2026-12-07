@@ -1,0 +1,111 @@
+{
+  "and": {
+    "tema": "compuerta lógica AND (símbolo estándar)",
+    "tags": [
+      "compuerta",
+      "logica",
+      "simbolo",
+      "electronica",
+      "and"
+    ],
+    "partes": [
+      "entrada-a",
+      "entrada-b",
+      "cuerpo-d",
+      "salida",
+      "etiqueta"
+    ]
+  },
+  "or": {
+    "tema": "compuerta lógica OR (símbolo estándar)",
+    "tags": [
+      "compuerta",
+      "logica",
+      "simbolo",
+      "electronica",
+      "or"
+    ],
+    "partes": [
+      "entrada-a",
+      "entrada-b",
+      "cuerpo-curvo",
+      "salida",
+      "etiqueta"
+    ]
+  },
+  "not": {
+    "tema": "compuerta lógica NOT (inversor)",
+    "tags": [
+      "compuerta",
+      "logica",
+      "simbolo",
+      "electronica",
+      "not",
+      "inversor"
+    ],
+    "partes": [
+      "entrada",
+      "triangulo",
+      "burbuja",
+      "salida",
+      "etiqueta"
+    ]
+  },
+  "nand": {
+    "tema": "compuerta lógica NAND",
+    "tags": [
+      "compuerta",
+      "logica",
+      "simbolo",
+      "electronica",
+      "nand"
+    ],
+    "partes": [
+      "entrada-a",
+      "entrada-b",
+      "cuerpo-d",
+      "burbuja",
+      "salida",
+      "etiqueta"
+    ]
+  },
+  "xor": {
+    "tema": "compuerta lógica XOR",
+    "tags": [
+      "compuerta",
+      "logica",
+      "simbolo",
+      "electronica",
+      "xor"
+    ],
+    "partes": [
+      "entrada-a",
+      "entrada-b",
+      "curva-extra",
+      "cuerpo-curvo",
+      "salida",
+      "etiqueta"
+    ]
+  },
+  "multimetro": {
+    "tema": "multímetro digital visto de frente",
+    "tags": [
+      "multimetro",
+      "instrumento",
+      "objeto",
+      "electronica",
+      "medicion",
+      "herramienta"
+    ],
+    "partes": [
+      "carcasa",
+      "pantalla",
+      "lectura",
+      "selector",
+      "puntero",
+      "puerto-com",
+      "puerto-vomega",
+      "puerto-10a"
+    ]
+  }
+}

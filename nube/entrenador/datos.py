@@ -74,7 +74,7 @@ def contaminada(frase):
 
 
 def es_validacion(frase):
-    return int(hashlib.sha1(frase.encode("utf-8")).hexdigest()[:8], 16) % 100 < PORCENTAJE_VALIDACION
+    return int(hashlib.sha1(frase.encode("utf-8"), usedforsecurity=False).hexdigest()[:8], 16) % 100 < PORCENTAJE_VALIDACION
 
 
 def limpiar(filas):

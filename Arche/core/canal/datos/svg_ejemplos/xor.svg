@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <rect width="400" height="300" fill="#191919"/>
+  <g transform="translate(0,30) scale(2)">
+    <line id="entrada-a" x1="15" y1="45" x2="43" y2="45" stroke="#e87019" stroke-width="3" stroke-linecap="round"/>
+    <line id="entrada-b" x1="15" y1="75" x2="43" y2="75" stroke="#e87019" stroke-width="3" stroke-linecap="round"/>
+    <path id="curva-extra" d="M30 20 C48 45 48 75 30 100" fill="none" stroke="#e87019" stroke-width="3" stroke-linecap="round"/>
+    <path id="cuerpo-curvo" d="M44 20 C60 20 100 22 130 60 C100 98 60 100 44 100 C62 75 62 45 44 20 Z" fill="#a3242b" fill-opacity="0.35" stroke="#e87019" stroke-width="3" stroke-linejoin="round"/>
+    <line id="salida" x1="134" y1="60" x2="185" y2="60" stroke="#e87019" stroke-width="3" stroke-linecap="round"/>
+    <text id="etiqueta" x="100" y="112" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="12" fill="#eee9e1">XOR</text>
+  </g>
+</svg>

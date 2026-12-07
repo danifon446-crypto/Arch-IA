@@ -120,7 +120,7 @@ try:
     from core.IA import aprendizaje, catalogo, embeddings, rapido, respuestas
 
     def emb_falso(texto):
-        rng = np.random.RandomState(int(hashlib.md5(texto.encode()).hexdigest()[:8], 16))
+        rng = np.random.RandomState(int(hashlib.md5(texto.encode(), usedforsecurity=False).hexdigest()[:8], 16))
         v = rng.randn(64)
         return (v / np.linalg.norm(v)).tolist()
 

@@ -9,6 +9,7 @@
   python canal.py voces [--eleven]               lista las voces en español disponibles (--eleven: las de tu cuenta de ElevenLabs)
   python canal.py temas                          lista de temas
   python canal.py aprender "objeto" | practicar [--n 5] | maestro "objeto" | ensenar archivo.json | lecciones   Arché aprende a dibujar
+  python canal.py svg "tema" [--partes a,b,c] [--sin-vision] | svg-aceptar "tema"   dibujo libre en SVG (cualquier tema) con revisiones; aceptar = que guíe los próximos
   python canal.py ia "prompt" [--segundos 6 --audio a.mp3]   texto → video con IA (difusión + optical flow), opcional
   python canal.py producir "tema" [--ia] [--fuente URL] [--toque "frase"] [--voz-web]   --voz-web: la voz la haces tú con Ethan en la web de ElevenLabs
   python canal.py revoz N [--audio ruta.mp3]      rehace la voz de un video con tu audio de ElevenLabs (si no das ruta, espera uno nuevo en Descargas)
@@ -75,6 +76,8 @@ def main():
     pe = sub.add_parser("estudio"); pe.add_argument("--cel", action="store_true", help="abrirlo también desde el celular (misma wifi, con clave)")
     p = sub.add_parser("producir"); p.add_argument("tema"); p.add_argument("--fuente"); p.add_argument("--toque", default=""); p.add_argument("--voz-web", action="store_true", help="la voz la haces tú en la web de ElevenLabs (Arché espera el audio en Descargas)"); p.add_argument("--audio", default=None, help="ruta de un audio ya hecho"); p.add_argument("--ia", action="store_true", help="el gancho se anima con IA generativa (necesita GPU, token de HuggingFace o torch+diffusers)")
     p = sub.add_parser("aprender"); p.add_argument("objeto"); p.add_argument("--partes", default="", help="partes que deben verse, separadas por coma")
+    p = sub.add_parser("svg"); p.add_argument("objeto"); p.add_argument("--partes", default=""); p.add_argument("--sin-vision", action="store_true"); p.add_argument("--rehacer", action="store_true")
+    p = sub.add_parser("svg-aceptar"); p.add_argument("objeto"); p.add_argument("--partes", default="")
     p = sub.add_parser("practicar"); p.add_argument("--n", type=int, default=5)
     p = sub.add_parser("maestro"); p.add_argument("objeto"); p.add_argument("--partes", default="")
     p = sub.add_parser("ensenar"); p.add_argument("archivo")
@@ -220,6 +223,21 @@ def main():
                 ruta = config.BASE / "aprendizaje" / (a.objeto.replace(" ", "_") + ".png")
                 ilustra.dibujo_png(ilustra.validar(d), 720).save(ruta)
                 print("Mira cómo quedó:", ruta)
+        return
+    if a.cmd in ("svg", "svg-aceptar"):
+        from core.canal import svg_libre
+        partes = [x.strip() for x in a.partes.split(",") if x.strip()] or None
+        if a.cmd == "svg-aceptar":
+            print("Listo: ese dibujo guiará los próximos." if svg_libre.aceptar(a.objeto, partes) else "No hay un dibujo hecho de «%s» (primero: python canal.py svg \"%s\")." % (a.objeto, a.objeto))
+            return
+        r = svg_libre.dibujar(a.objeto, partes, print, vision=not a.sin_vision, usar_cache=not a.rehacer)
+        print("\nEstado: %s%s" % (r["estado"], "" if r.get("nota") is None else " · nota visual %.0f/10" % r["nota"]))
+        for x in r.get("notas", []) + r.get("problemas", []):
+            print(" -", x)
+        if r.get("png"):
+            print("Mira cómo quedó:", r["png"])
+            if r["estado"] == "aprobado_parcial":
+                print("Pasó las revisiones automáticas pero sin comparar con referencias: si te gusta, `python canal.py svg-aceptar \"%s\"` lo vuelve ejemplo." % a.objeto)
         return
     if a.cmd == "ia":
         from core.canal import ia_video

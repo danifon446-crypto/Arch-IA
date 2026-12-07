@@ -157,7 +157,7 @@ def preparar(carpeta, lista, progreso=lambda m: None):
     for i, e in enumerate(lista):
         e = dict(e)
         if e.get("tipo") == "foto":
-            base = hashlib.sha1(("%s|%s" % (i, e.get("busqueda"))).encode()).hexdigest()[:8]
+            base = hashlib.sha1(("%s|%s" % (i, e.get("busqueda"))).encode(), usedforsecurity=False).hexdigest()[:8]
             ruta = dest / ("foto_%02d_%s.jpg" % (i, base))
             cred = ruta.with_suffix(".json")
             if ruta.exists():

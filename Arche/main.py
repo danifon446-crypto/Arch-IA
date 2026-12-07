@@ -6,6 +6,9 @@ import threading
 from core.instalador import verificar_e_instalar
 verificar_e_instalar()
 
+from core import red_segura
+red_segura.instalar()   # urllib: solo http/https
+
 from core.utilidades import *
 from core.navegador import *
 from core.programaV2 import *

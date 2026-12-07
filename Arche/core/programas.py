@@ -55,7 +55,8 @@ def abrir_programa(nombre):
         time.sleep(1)
         ruta = programa[nombre]
         if ruta.startswith("APP:"):
-            os.system(f'explorer.exe shell:AppsFolder\\{ruta[4:]}')
+            # sin shell: un AppID con '&' o ';' ya no puede ejecutar otros comandos
+            subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + ruta[4:]])
         else:
             os.startfile(ruta)
     else:

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <rect width="400" height="300" fill="#191919"/>
+  <g transform="translate(80,6) scale(1.2)">
+    <rect id="carcasa" x="40" y="8" width="120" height="224" rx="16" fill="#2a2320" stroke="#e87019" stroke-width="3"/>
+    <rect id="pantalla" x="55" y="22" width="90" height="42" rx="6" fill="#d9e8c8" stroke="#a3242b" stroke-width="2"/>
+    <text x="62" y="33" font-family="DejaVu Sans, Arial, sans-serif" font-size="7" fill="#1b2412">V DC</text>
+    <text id="lectura" x="138" y="59" text-anchor="end" font-family="DejaVu Sans Mono, Consolas, monospace" font-weight="bold" font-size="22" fill="#1b2412">12.47</text>
+    <g id="selector">
+      <circle cx="100" cy="118" r="38" fill="#1b1614" stroke="#e87019" stroke-width="3"/>
+      <circle cx="100" cy="118" r="14" fill="#a3242b" stroke="#e87019" stroke-width="2"/>
+      <text x="60.2" y="144.0" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="7" fill="#eee9e1">OFF</text>
+      <text x="54.7" y="113.0" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="7" fill="#eee9e1">V~</text>
+      <text x="70.4" y="85.8" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="7" fill="#eee9e1">V=</text>
+      <text x="100.0" y="75.0" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="7" fill="#eee9e1">mV</text>
+      <text x="129.6" y="85.8" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="7" fill="#eee9e1">Ω</text>
+      <text x="145.3" y="113.0" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="7" fill="#eee9e1">A</text>
+      <text x="139.8" y="144.0" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="7" fill="#eee9e1">hFE</text>
+    </g>
+    <line id="puntero" x1="100" y1="118" x2="100" y2="94" stroke="#eee9e1" stroke-width="3" stroke-linecap="round"/>
+    <circle id="puerto-com" cx="64" cy="204" r="9" fill="#111" stroke="#222" stroke-width="2"/><text x="64" y="224" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="7" fill="#eee9e1">COM</text>
+    <circle id="puerto-vomega" cx="100" cy="204" r="9" fill="#111" stroke="#e87019" stroke-width="2"/><text x="100" y="224" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="7" fill="#eee9e1">VΩmA</text>
+    <circle id="puerto-10a" cx="136" cy="204" r="9" fill="#111" stroke="#e87019" stroke-width="2"/><text x="136" y="224" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="7" fill="#eee9e1">10A</text>
+  </g>
+</svg>

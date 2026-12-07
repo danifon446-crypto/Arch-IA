@@ -97,7 +97,7 @@ def _comentarios_nuevos():
         for p in sorted(config.COMENTARIOS.glob("*.txt")) + sorted(config.COMENTARIOS.glob("*.csv")):
             for l in p.read_text(encoding="utf-8", errors="replace").splitlines():
                 l = _limpiar(l)
-                h = hashlib.sha1(l.encode("utf-8")).hexdigest()[:16]
+                h = hashlib.sha1(l.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
                 if len(l) >= 4 and h not in vistos:
                     nuevos.append((h, l))
     return nuevos

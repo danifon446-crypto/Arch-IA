@@ -77,7 +77,7 @@ class Percepcion:
         return obs
 
     def _describir(self, obs: Observacion) -> str:
-        huella = hashlib.md5(obs.imagen).hexdigest()
+        huella = hashlib.md5(obs.imagen, usedforsecurity=False).hexdigest()
         if huella == self._ultima_huella:
             return self._ultima_descripcion
         contexto = f"Contexto: {obs.texto[:300]}" if obs.texto else ""

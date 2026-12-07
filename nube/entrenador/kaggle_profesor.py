@@ -91,7 +91,7 @@ def normalizar(texto):
 
 def es_examen(pregunta):
     """Partición estable: la misma pregunta siempre cae del mismo lado."""
-    return int(hashlib.md5(normalizar(pregunta).encode()).hexdigest(), 16) % 100 < PORCENTAJE_EXAMEN
+    return int(hashlib.md5(normalizar(pregunta).encode(), usedforsecurity=False).hexdigest(), 16) % 100 < PORCENTAJE_EXAMEN
 
 
 # ------------------------------------------------------------------

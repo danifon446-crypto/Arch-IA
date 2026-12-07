@@ -567,7 +567,7 @@ def _dibujar(e, tl, fondo, nivel=0.0, dur=5.0, i_escena=0):
         from . import escenas4
         getattr(escenas4, tipo)(fondo, e, tl, dur)
         return fondo
-    if tipo == "ilustracion" and e.get("dibujo"):
+    if tipo == "ilustracion" and (e.get("dibujo") or e.get("svg_png")):
         from . import ilustra
         ilustra.escena(fondo, e, tl, dur)
         return fondo

@@ -1127,8 +1127,14 @@ class _Manejador(BaseHTTPRequestHandler):
             bloqueado_todos = len(_fallos_globales) >= MAX_FALLOS_GLOBALES
             f = _fallos.get(ip)
             bloqueado_ip = bool(f and f[0] >= MAX_FALLOS_IP and ahora < f[1])
+            # se calcula DENTRO del candado: otro hilo podria vaciar la lista justo despues
+            if bloqueado_todos:
+                espera = min(_fallos_globales) + BLOQUEO_GLOBAL - ahora
+            elif bloqueado_ip:
+                espera = f[1] - ahora
+            else:
+                espera = 0
         if bloqueado_todos or bloqueado_ip:
-            espera = (min(_fallos_globales) + BLOQUEO_GLOBAL - ahora) if bloqueado_todos else (f[1] - ahora)
             self._responder(429, "{}", extra={"Retry-After": str(max(1, int(espera) + 1))})
             return False
         enviado = self.headers.get("X-Pin", "")

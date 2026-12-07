@@ -330,18 +330,48 @@ def alinear_etiquetas(spec, pedidas):
     return spec
 
 
+def _svg_libre(e, obj, progreso):
+    """Dibujo libre en SVG (svg_libre.py). Devuelve la escena con "svg_png" (ruta del PNG) o None si no salió algo aprobado."""
+    try:
+        from . import svg_libre
+        progreso("Dibujando «%s» en SVG libre…" % obj)
+        r = svg_libre.dibujar(obj, e.get("etiquetas") or None, progreso, libre=bool(e.get("libre")), vision=getattr(config, "SVG_VISION", True),
+                              consulta=e.get("busqueda") or None)
+    except Exception as ex:                              # nunca frena el video: la escena usa su respaldo de siempre (icono)
+        progreso("SVG libre omitido para «%s»: %s" % (obj, str(ex)[:100]))
+        return None
+    if r.get("estado") in ("aprobado", "aprobado_parcial") and r.get("png"):
+        nueva = dict(e, svg_png=r["png"], svg_estado=r["estado"])
+        if r.get("nota") is not None:
+            nueva["svg_nota"] = r["nota"]
+        return nueva
+    progreso("El dibujo SVG de «%s» no pasó las revisiones (%s)%s." % (obj, r.get("estado"), ": " + r["problemas"][0][:80] if r.get("problemas") else ""))
+    return None
+
+
 def resolver(escenas, progreso=lambda m: None):
     """Deja cada escena «ilustracion» con su dibujo (biblioteca → tu carpeta → Groq). Sin dibujo, pasa a icono."""
     from . import iconos
     salida = []
     for e in escenas:
-        if e.get("tipo") == "ilustracion" and not validar(e.get("dibujo")):
+        if e.get("tipo") == "ilustracion" and not validar(e.get("dibujo")) and not e.get("svg_png"):
             obj = e.get("objeto") or e.get("titulo") or ""
             spec = None if e.get("libre") else buscar(obj)
+            e = dict(e)
+            modo_svg = getattr(config, "SVG_LIBRE", "respaldo")             # "respaldo" | "primero" | "no"
+            if not spec and modo_svg == "primero" and e.get("libre"):
+                r_svg = _svg_libre(e, obj, progreso)
+                if r_svg:
+                    salida.append(r_svg)
+                    continue
             if not spec:
                 progreso("Dibujando «%s»…" % obj)
                 spec = generar(obj, e.get("etiquetas") or None, progreso, libre=bool(e.get("libre")))
-            e = dict(e)
+            if not spec and modo_svg != "no":                               # las piezas no alcanzaron: dibujo libre en SVG, revisado
+                r_svg = _svg_libre(e, obj, progreso)
+                if r_svg:
+                    salida.append(r_svg)
+                    continue
             if spec and e.get("vista") == "interior":
                 if not spec.get("interior"):
                     progreso("Dibujando el interior de «%s»…" % obj)
@@ -500,9 +530,43 @@ def _foco_luz(cv, fx, fy, radio, fuerza):
     return Image.fromarray(a.astype(np.uint8), "RGBA")
 
 
+_SVG_IMG = {}
+
+
+def _escena_svg(f, e, tl, dur):
+    """Escena «ilustracion» hecha con un SVG libre: tarjeta con el dibujo, entra con zoom suave y respira; el título arriba."""
+    ruta = e.get("svg_png")
+    im = _SVG_IMG.get(ruta)
+    if im is None:
+        try:
+            im = Image.open(ruta).convert("RGB")
+        except Exception:
+            return
+        _SVG_IMG[ruta] = im
+        if len(_SVG_IMG) > 12:
+            _SVG_IMG.pop(next(iter(_SVG_IMG)))
+    titulo = (e.get("titulo") or e.get("objeto") or "").strip()
+    if titulo:
+        pegar(f, capa_texto(titulo.upper(), 54, NARANJA, 900, 1, 34, 5), CX, 385, suave(tl / 0.3))
+    brillo(f, CX, 850, 430, 0.30 + 0.06 * math.sin(tl * 2))
+    a = suave(tl / 0.45)
+    w = 940
+    h = int(w * im.height / im.width)
+    z = 0.94 + 0.06 * a + 0.025 * min(1.0, tl / max(dur, 0.5))          # entra y se acerca despacio
+    w2, h2 = int(w * z), int(h * z)
+    tarjeta = Image.new("RGBA", (w2 + 16, h2 + 16), (0, 0, 0, 0))
+    d = ImageDraw.Draw(tarjeta)
+    d.rounded_rectangle((0, 0, w2 + 15, h2 + 15), radius=34, fill=(25, 25, 25, 255), outline=NARANJA + (255,), width=5)
+    tarjeta.paste(im.resize((w2, h2), Image.LANCZOS), (8, 8))
+    tarjeta.putalpha(tarjeta.getchannel("A").point(lambda v: int(v * a)))
+    f.paste(tarjeta, (int(CX - tarjeta.width / 2), int(860 - tarjeta.height / 2 + 5 * math.sin(tl * 1.3))), tarjeta)
+
+
 def escena(f, e, tl, dur):
     """La escena «ilustracion»: el objeto se arma pieza por pieza; luego cada parte rotulada se ilumina en el instante en
     que la voz la nombra (el resto se apaga, la cámara se acerca y una línea llega hasta ella). Vista «interior» = corte."""
+    if e.get("svg_png") and not validar(e.get("dibujo")):
+        return _escena_svg(f, e, tl, dur)
     spec = validar(e.get("dibujo"))
     if not spec:
         return

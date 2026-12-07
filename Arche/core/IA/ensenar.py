@@ -140,7 +140,7 @@ def _huella(ruta):
             lineas = [l.strip() for l in f if l.strip() and not l.lstrip().startswith("#")]
     except OSError:
         return None
-    return hashlib.sha1("\n".join(lineas).encode("utf-8")).hexdigest() if lineas else None
+    return hashlib.sha1("\n".join(lineas).encode("utf-8"), usedforsecurity=False).hexdigest() if lineas else None
 
 
 def _archivo_registro():

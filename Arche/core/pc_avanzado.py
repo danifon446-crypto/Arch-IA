@@ -429,7 +429,7 @@ def vaciar_papelera():
 
 def _huella(ruta, peso):
     """Hash barato y fiable: tamaño + inicio + final (archivos grandes) o todo (chicos)."""
-    h = hashlib.md5()
+    h = hashlib.md5(usedforsecurity=False)
     h.update(str(peso).encode())
     with open(ruta, "rb") as f:
         if peso <= 8 * 1024 * 1024:

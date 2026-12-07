@@ -77,3 +77,16 @@ Comandos: `canal.py aprender "objeto" [--partes a,b]` (deja un PNG para que lo m
 `FALLOS.md` lista lo que ya salió mal y lo que puede salir mal, con su prevención. `calidad.py` convierte esos fallos en revisiones automáticas
 (gancho que nombra el tema, definición antes del mecanismo, sin datos de catálogo, quiz coherente, escenas relacionadas, sin iconos de relleno ni
 repetidas). `guion.validar` las usa: Arché rehace solo lo que falló. Cada video trae su `calidad.md` dentro de REVISION.md.
+
+
+## Dibujo libre en SVG para cualquier tema (svg_libre.py)
+Viene del proyecto `ilustrador_prueba`. Cuando las piezas de `ilustra.py` no alcanzan (un concepto, algo que no está en el catálogo de piezas), la escena «ilustracion»
+se dibuja en SVG libre con este ciclo: referencias reales (Wikimedia) → lista de partes obligatorias con id → el modelo escribe el SVG guiado por ejemplos verificados
+→ revisiones automáticas (XML, viewBox, partes presentes, textos que no se montan ni se salen, fondo de la paleta, no vacío, no toca el borde) → comparación con las
+referencias usando un modelo con visión de Groq (nota mínima 7/10) → si algo falla, vuelve a dibujar con la lista de errores y su dibujo anterior (máx. 3 intentos).
+- Estados: `aprobado` (con comparación visual) · `aprobado_parcial` (solo revisiones automáticas) · `rechazado` (la escena usa su respaldo de siempre, el icono) · `omitido`.
+- Aprende: lo `aprobado` con visión se guarda en `Database/canal/svg_ejemplos` y guía los siguientes dibujos. Lo `aprobado_parcial` NO se guarda solo: míralo y, si te gusta, `python canal.py svg-aceptar "tema"`.
+- Ajustes en `config.py`: `SVG_LIBRE` = "respaldo" (por defecto) · "primero" (las escenas «esquema» de conceptos van primero a SVG) · "no"; `SVG_VISION` = True/False. Modelo de visión: variable `ARCHE_GROQ_VISION` (por defecto meta-llama/llama-4-scout-17b-16e-instruct; si tu cuenta no lo tiene, se aprueba solo con las revisiones automáticas).
+- Probar un tema: `python canal.py svg "compuerta lógica XOR"` (deja el PNG en `Database/canal/svg_libre/…/final.png`). Sin visión: `--sin-vision`. Rehacer: `--rehacer`.
+- Necesita `pip install resvg-py` (ya está en `requirements_canal.txt`). Sin motor de render, avisa y todo sigue como antes.
+- Prueba sin internet: `python prueba_svg_libre.py`.

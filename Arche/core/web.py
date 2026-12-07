@@ -24,6 +24,20 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
+
+def _xml_seguro(texto):
+    """Parsea XML remoto sin permitir DTD ni entidades (anti 'billion laughs')."""
+    try:
+        from defusedxml.ElementTree import fromstring as _fromstring_seguro
+        return _fromstring_seguro(texto)
+    except ImportError:
+        muestra = texto.decode("utf-8", "ignore") if isinstance(texto, (bytes, bytearray)) else texto
+        mayus = muestra.upper()
+        if "<!DOCTYPE" in mayus or "<!ENTITY" in mayus:
+            raise ValueError("XML con DTD/entidades rechazado")
+        return ET.fromstring(texto)
+
+
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Arche/1.0"
 TIMEOUT = 10
 
@@ -207,7 +221,7 @@ def noticias(tema=None, n=5):
     sufijo = "hl=es-419&gl=CO&ceid=CO:es-419"
     url = (f"{base}/search?q={urllib.parse.quote(tema)}&{sufijo}" if tema else f"{base}?{sufijo}")
     try:
-        raiz = ET.fromstring(_get(url))
+        raiz = _xml_seguro(_get(url))
     except Exception:
         return []
     salida = []

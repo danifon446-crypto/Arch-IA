@@ -341,7 +341,7 @@ def vista_escena(cuerpo):
         ancho = int(min(max(int(cuerpo.get("ancho", 540)), 180), 1080))
     except (TypeError, ValueError):
         raise Error("Parámetros numéricos no válidos.")
-    if e.get("tipo") == "ilustracion" and not ilustra.validar(e.get("dibujo")):
+    if e.get("tipo") == "ilustracion" and not ilustra.validar(e.get("dibujo")) and not (e.get("svg_png") and Path(str(e.get("svg_png"))).is_file()):
         e.pop("dibujo", None)
         sp = ilustra.buscar(e.get("objeto") or e.get("titulo") or "")     # solo biblioteca: la vista previa nunca llama a Groq
         if sp:

@@ -480,7 +480,7 @@ def guardar_prueba_permanente(archivo, criterios, descripcion):
     if not criterios:
         return None
     modulo = _ruta_a_modulo(archivo)
-    firma = hashlib.sha1((modulo + "|" + "|".join(c["texto"] for c in criterios)).encode("utf-8")).hexdigest()[:10]
+    firma = hashlib.sha1((modulo + "|" + "|".join(c["texto"] for c in criterios)).encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
     rel = f"core/IA/pruebas_aprendidas/prueba_{firma}.py"
     ruta = RAIZ_APP / rel
     cuerpo = [
@@ -546,7 +546,7 @@ def _leer_ideas():
             archivo, desc = m.group(1).replace("\\", "/"), m.group(2).strip()
         if not desc:
             continue
-        ident = hashlib.sha1(linea.encode("utf-8")).hexdigest()[:8]
+        ident = hashlib.sha1(linea.encode("utf-8"), usedforsecurity=False).hexdigest()[:8]
         salida.append({"clave": f"idea::{ident}", "id": ident, "linea": linea, "descripcion": desc,
                        "archivo": archivo, "hecho_cuando": hecho, "tipo": "idea", "accionable": True,
                        "motivo_no": "", "funcion": desc[:60], "prioridad": 1000})
@@ -560,7 +560,7 @@ def agregar_idea(texto):
         f.write(texto + "\n")
     partes = _R_SEPARA_HECHO.split(texto, maxsplit=1)
     criterios, no_ent = parse_criterios(partes[1]) if len(partes) > 1 else ([], [])
-    return hashlib.sha1(texto.encode("utf-8")).hexdigest()[:8], criterios, no_ent
+    return hashlib.sha1(texto.encode("utf-8"), usedforsecurity=False).hexdigest()[:8], criterios, no_ent
 
 
 # ------------------------------------------------------------------

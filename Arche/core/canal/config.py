@@ -90,6 +90,10 @@ CARPETA_DESCARGAS = ""                # donde baja tu navegador los audios; "" =
 ELEVENLABS_ROBOT = ""                 # efecto robot sobre la voz de ElevenLabs: "" = voz natural (recomendado); "suave"/"medio" la metalizan
 ELEVENLABS_URL_BASE = "https://api.elevenlabs.io"
 
+# ---- Ilustraciones en SVG libre (svg_libre.py) ----------------------------
+SVG_LIBRE = "respaldo"         # "respaldo" = si las piezas de ilustra.py no alcanzan, dibuja en SVG libre; "primero" = las escenas «esquema» (conceptos) van primero a SVG; "no" = apagado
+SVG_VISION = True              # compara el SVG con imágenes reales (Wikimedia) usando un modelo con visión de Groq; si no hay, se aprueba solo con las revisiones automáticas
+
 # ---- Groq ------------------------------------------------------------------
 # Si estos nombres cambian, ponlos en la variable de entorno ARCHE_GROQ_MODELO (separados por coma).
 GROQ_MODELOS = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
