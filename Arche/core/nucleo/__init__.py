@@ -29,6 +29,7 @@ Todo lo nuevo de Arché en un solo lugar. main.py solo llama a cuatro cosas:
   avatar_dibujo.py    el mismo dibujo de tu interfaz web (dibujarOrbe de app.js) pasado a Python
 """
 
+import re
 import threading
 import time
 
@@ -152,6 +153,26 @@ def registrar_actividad(comando=None):
         pass
 
 
+_R_RUTA = re.compile(r"[A-Za-z]:[\\/]\S")          # «C:\Users\...»: la frase trae un archivo o carpeta
+
+
+def _habilidad_para_archivo(comando):
+    """Una orden con una ruta de archivo («convierte C:\\...\\a.pdf a word») es de una habilidad, no de la
+    calculadora ni de la conversación: si alguna habilidad fabricada o cazada encaja con sus palabras, la usa
+    ANTES de que otra parte de Arché la entienda mal. True si respondió."""
+    if not _R_RUTA.search(comando or ""):
+        return False
+    try:
+        from core import evolucion as evo
+        respuesta = evo.usar_habilidad(comando)
+    except Exception:
+        return False
+    if respuesta:
+        comun.msg(respuesta)
+        return True
+    return False
+
+
 def manejar(comando):
     c = comun.norm(comando)
     if c in ("ayuda del nucleo", "que hay de nuevo", "novedades", "comandos del nucleo", "que es el nucleo"):
@@ -164,7 +185,7 @@ def manejar(comando):
         except Exception as e:
             comun.msg(f"Esa orden de {nombre} me dio un error ({type(e).__name__}: {str(e)[:120]}).")
             return True
-    return False
+    return _habilidad_para_archivo(comando)
 
 
 def detener_todo():

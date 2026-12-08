@@ -17,7 +17,8 @@ import tempfile
 import traceback
 import urllib.error
 import zipfile
-from datetime import datetime
+import subprocess
+from datetime import datetime, timedelta, timezone
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 os.chdir(AQUI)
@@ -529,6 +530,265 @@ def si_la_presa_no_sirve_el_modelo_lo_dice_y_no_se_inventa_nada():
     finally:
         p.quitar()
         shutil.rmtree(d, ignore_errors=True)
+
+
+# ------------------------------------------------------------------
+# Crear archivos (permiso «escribir») y librerías
+# ------------------------------------------------------------------
+
+HABILIDAD_ESCRIBE = '''# NECESITA: archivos, escribir
+PALABRAS = ["pdf", "word", "docx"]
+DESCRIPCION = "Convierte pdf a word y word a pdf"
+
+def ejecutar(texto):
+    import os
+    destino = os.path.join(_salida_arche(), "salida.txt")
+    with open(destino, "wb") as f:
+        f.write(texto.encode("utf-8"))
+    return destino
+
+def probar():
+    import os, tempfile
+    ruta = ejecutar("hola")
+    assert ruta.endswith("salida.txt")
+    assert os.path.exists(ruta)
+    assert open(ruta, "rb").read() == b"hola"
+    with tempfile.TemporaryDirectory() as t:
+        with open(os.path.join(t, "a.txt"), "wb") as f:
+            f.write(b"x")
+        assert os.listdir(t) == ["a.txt"]
+'''
+
+
+def _pypi(nombre="pypdf", dias=2000, versiones=8, rueda=True, nombre_info=None):
+    antes = (datetime.now(timezone.utc) - timedelta(days=dias)).strftime("%Y-%m-%dT%H:%M:%S.000000Z")
+    rel = {f"1.{i}": [{"upload_time_iso_8601": antes, "yanked": False}] for i in range(versiones)}
+    return {"info": {"name": nombre_info or nombre, "yanked": False}, "releases": rel,
+            "urls": [{"packagetype": "bdist_wheel" if rueda else "sdist"}]}
+
+
+@prueba
+def escribir_es_un_permiso_aparte_y_lo_demas_sigue_prohibido():
+    assert depredador._permisos_de(HABILIDAD_ESCRIBE) == ("archivos", "escribir")
+    assert depredador._permisos_de("# NECESITA: escribir\nx = 1") == ("archivos", "escribir")
+    assert depredador._permisos_de("# NECESITA: red\nx = 1") == ("red",)
+    assert depredador._permisos_de(HABILIDAD_BUENA) == ()
+    assert cuarentena.revisar_habilidad(HABILIDAD_ESCRIBE, ("archivos", "escribir"))[0]
+    ok, por_que = cuarentena.revisar_habilidad(HABILIDAD_ESCRIBE, ("archivos",))
+    assert not ok and "escribir" in por_que, por_que
+    assert not cuarentena.revisar_habilidad(HABILIDAD_ESCRIBE, ())[0]
+    # borrar sus propios temporales: solo con «escribir» (la guardia limita dónde)
+    borra = "import os\ndef ejecutar(t):\n    os.remove('a')\n    os.unlink('b')\ndef probar():\n    pass\n"
+    assert cuarentena.revisar_habilidad(borra, ("archivos", "escribir"))[0]
+    assert not cuarentena.revisar_habilidad(borra, ("archivos",))[0]
+    for peligro in ("import os\ndef ejecutar(t):\n    os.rename('a', 'b')\ndef probar():\n    pass\n",
+                    "import shutil\ndef ejecutar(t):\n    shutil.rmtree('a')\ndef probar():\n    pass\n",
+                    "import os\ndef ejecutar(t):\n    os.makedirs('a')\ndef probar():\n    pass\n",
+                    "import subprocess\ndef ejecutar(t):\n    pass\ndef probar():\n    pass\n",
+                    "def ejecutar(t):\n    open('a', modo)\ndef probar():\n    pass\n"):
+        assert not cuarentena.revisar_habilidad(peligro, ("archivos", "escribir"))[0], peligro
+
+
+HABILIDAD_GUARDIA = HABILIDAD_ESCRIBE.replace("def ejecutar(texto):\n    import os\n", '''def ejecutar(texto):
+    import os
+    if texto.startswith("fuera "):
+        with open(texto[6:], "wb") as f:
+            f.write(b"x")
+        return "paso"
+    if texto.startswith("borrar "):
+        os.remove(texto[7:])
+        return "paso"
+    if texto.startswith("lanzar"):
+        os.system("echo hola")
+        return "paso"
+''')
+
+
+@prueba
+def la_guardia_deja_escribir_solo_en_convertidos_y_en_ejecucion_real():
+    final = depredador.con_guardia(HABILIDAD_GUARDIA)
+    assert depredador._MARCA_GUARDIA in final and depredador.con_guardia(final) == final
+    assert depredador.con_guardia(HABILIDAD_BUENA) == HABILIDAD_BUENA          # sin «escribir» no se toca
+    d = tempfile.mkdtemp()
+    casa = os.path.expanduser("~")
+    fuera, ajeno = os.path.join(casa, "arche_guardia_no.txt"), os.path.join(casa, "arche_guardia_ajeno.txt")
+    try:
+        hab = os.path.join(d, "Arche", "core", "habilidades_auto")
+        os.makedirs(hab)
+        os.makedirs(os.path.join(d, "Arche", "Database", "convertidos"))
+        with open(os.path.join(hab, "x.py"), "w", encoding="utf-8") as f:
+            f.write(final)
+        with open(ajeno, "wb") as f:
+            f.write(b"mio")
+        guion = os.path.join(d, "corre.py")
+        with open(guion, "w", encoding="utf-8") as f:
+            f.write(f"import sys, os\nsys.path.insert(0, {hab!r})\nimport x\n"
+                    "print('A', x.ejecutar('hola'))\n"
+                    f"for nombre, orden in (('fuera', 'fuera ' + {fuera!r}), ('borrar', 'borrar ' + {ajeno!r}), ('lanzar', 'lanzar')):\n"
+                    "    try:\n        x.ejecutar(orden); print(nombre, 'PASO')\n"
+                    "    except PermissionError:\n        print(nombre, 'bloqueado')\n"
+                    "x.probar(); print('probar ok')\n"
+                    f"open({fuera!r}, 'wb').close(); print('fuera de la habilidad se puede')\n")
+        r = subprocess.run([sys.executable, "-I", guion], capture_output=True, text=True, timeout=60)
+        salida = r.stdout + r.stderr
+        assert r.returncode == 0, salida
+        convertidos = os.path.join(d, "Arche", "Database", "convertidos", "salida.txt")
+        assert f"A {convertidos}" in salida.replace("\\\\", "\\") or "salida.txt" in salida, salida
+        assert os.path.exists(convertidos)
+        for nombre in ("fuera", "borrar", "lanzar"):
+            assert f"{nombre} bloqueado" in salida, salida
+        assert "probar ok" in salida and "fuera de la habilidad se puede" in salida, salida
+        assert os.path.exists(ajeno) and open(ajeno, "rb").read() == b"mio"
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+        for ruta in (fuera, ajeno):
+            if os.path.exists(ruta):
+                os.remove(ruta)
+
+
+@prueba
+def digiere_una_habilidad_que_crea_archivos_y_pide_permiso():
+    p = Parche()
+    d = tempfile.mkdtemp()
+    try:
+        with open(os.path.join(d, "conv.py"), "w", encoding="utf-8") as f:
+            f.write("def pdf_a_word(x):\n    return x\n")
+        p.poner(comun, "pensar", lambda prompt, **k: "```python\n" + HABILIDAD_ESCRIBE + "\n```")
+        codigo, permisos = depredador.digerir({"full_name": "dev/pdf2docx", "license": {"spdx_id": "MIT"}}, d,
+                                              "convertir archivos pdf a word", ["pdf word"])
+        assert codigo, permisos
+        assert permisos == ("archivos", "escribir"), permisos
+        # lo que se instala lleva la guardia; lo que se guarda para pedir permiso, no
+        assert depredador._MARCA_GUARDIA not in codigo
+        assert depredador._MARCA_GUARDIA in depredador.con_guardia(codigo)
+    finally:
+        p.quitar()
+        shutil.rmtree(d, ignore_errors=True)
+
+
+@prueba
+def una_orden_con_ruta_de_archivo_va_primero_a_las_habilidades():
+    from core import evolucion as evo
+    from core import nucleo
+    p = Parche()
+    vistas, dichas = [], []
+    try:
+        p.poner(evo, "usar_habilidad", lambda t: vistas.append(t) or ("listo: C:\\x\\a_convertido.docx" if "pdf" in t else None))
+        p.poner(comun, "msg", lambda t, voz=True: dichas.append(t))
+        # la calculadora entendía «convierte ... a word» como una operación: ahora la habilidad va primero
+        assert nucleo.manejar("convierte C:\\Users\\danif\\Pruebas\\prueba.pdf a word") is True
+        assert dichas == ["listo: C:\\x\\a_convertido.docx"] and len(vistas) == 1
+        # sin habilidad que encaje, la frase sigue su camino de siempre
+        assert nucleo.manejar("convierte C:\\Users\\danif\\Pruebas\\foto.xyz a otra cosa") is False
+        # sin ruta no se prueban habilidades aquí (eso lo hace Arché al final, como siempre)
+        vistas.clear()
+        assert nucleo.manejar("abre el bloc de notas") is False and not vistas
+        # un error de la habilidad no tumba la orden
+        p.poner(evo, "usar_habilidad", lambda t: (_ for _ in ()).throw(RuntimeError("falló")))
+        assert nucleo.manejar("convierte C:\\a\\b.pdf a word") is False
+    finally:
+        p.quitar()
+
+
+@prueba
+def investiga_la_libreria_en_pypi_antes_de_instalarla():
+    p = Parche()
+    try:
+        casos = {"pypdf": _pypi("pypdf"),
+                 "nuevita": _pypi("nuevita", dias=30),
+                 "pocas": _pypi("pocas", versiones=2),
+                 "imitadora": _pypi("imitadora", nombre_info="otra-cosa"),
+                 "sinrueda": _pypi("sinrueda", rueda=False)}
+        p.poner(depredador, "_get", lambda url, **k: casos[url.rsplit("/", 2)[-2]])
+        ok, motivo = depredador._vetar_paquete("pypdf")
+        assert ok, motivo
+        for nombre, parte in (("nuevita", "días"), ("pocas", "versiones"), ("imitadora", "no existe"),
+                              ("sinrueda", "ruedas")):
+            ok, motivo = depredador._vetar_paquete(nombre)
+            assert not ok and parte in motivo, (nombre, motivo)
+        assert not depredador._vetar_paquete("../etc; rm -rf")[0]
+        p.poner(depredador, "_get", lambda url, **k: (_ for _ in ()).throw(urllib.error.URLError("sin red")))
+        assert not depredador._vetar_paquete("pypdf")[0]
+    finally:
+        p.quitar()
+
+
+@prueba
+def instala_con_pip_solo_ruedas_y_solo_lo_que_falta():
+    p = Parche()
+    llamadas = []
+
+    class R:
+        returncode, stdout, stderr = 0, "", ""
+
+    def falso_run(args, **k):
+        llamadas.append(args)
+        return R()
+
+    try:
+        p.poner(depredador.subprocess, "run", falso_run)
+        assert depredador._instalar_paquete("pypdf") == (True, "instalada")
+        assert llamadas[0][:3] == [sys.executable, "-m", "pip"] and "--only-binary" in llamadas[0] \
+            and ":all:" in llamadas[0] and llamadas[0][-1] == "pypdf", llamadas
+        R.returncode, R.stderr = 1, "ERROR: no matching distribution\nERROR: no hay rueda"
+        ok, motivo = depredador._instalar_paquete("pypdf")
+        assert not ok and "no hay rueda" in motivo
+        # qué falta de verdad
+        depredador._PAQUETE_DE_IMPORT["zzfitz"] = "pymupdf"
+        try:
+            faltan = depredador._librerias_que_faltan("import json\nimport os.path\nimport zzfitz\nfrom core import x\n"
+                                                      "import zzotra.sub\nfrom . import y\n")
+        finally:
+            del depredador._PAQUETE_DE_IMPORT["zzfitz"]
+        assert faltan == [("zzfitz", "pymupdf"), ("zzotra", "zzotra")], faltan
+    finally:
+        p.quitar()
+
+
+@prueba
+def solo_instala_librerias_en_una_caza_a_mano_y_las_anota():
+    p = Parche()
+    instaladas = []
+    try:
+        _estado_limpio()
+        p.poner(comun, "informe", lambda *a, **k: None)
+        p.poner(depredador, "_librerias_que_faltan", lambda c: [] if instaladas else [("zzlib", "zzlib-pkg")])
+        p.poner(depredador, "_vetar_paquete", lambda n: (True, "ok"))
+        p.poner(depredador, "_instalar_paquete", lambda n: (instaladas.append(n) or (True, "instalada")))
+        problema = depredador._problema_de_librerias("import zzlib", False, "tema")      # caza automática
+        assert "zzlib-pkg" in problema and not instaladas, problema
+        assert depredador._problema_de_librerias("import zzlib", True, "tema") == ""     # caza a mano
+        assert instaladas == ["zzlib-pkg"]
+        assert depredador._estado()["librerias"][-1]["paquete"] == "zzlib-pkg"
+        # si PyPI no la avala, no se instala
+        instaladas.clear()
+        p.poner(depredador, "_vetar_paquete", lambda n: (False, "existe hace solo 3 días"))
+        problema = depredador._problema_de_librerias("import zzlib", True, "tema")
+        assert "no la puedo instalar" in problema and not instaladas, problema
+        # demasiadas a la vez
+        p.poner(depredador, "_librerias_que_faltan", lambda c: [(f"l{i}", f"l{i}") for i in range(6)])
+        assert "demasiadas" in depredador._problema_de_librerias("x", True, "t")
+        _estado_limpio()
+    finally:
+        p.quitar()
+
+
+@prueba
+def la_caza_a_mano_activa_la_instalacion_y_la_automatica_no():
+    p = Parche()
+    vistos = []
+    try:
+        _estado_limpio()
+        p.poner(depredador, "_hay_internet", lambda: True)
+        p.poner(depredador, "buscar_presas", lambda t, ln=(): vistos.append(depredador._instalar_ahora()) or [])
+        depredador.cazar("convertir temperatura", manual=True, avisar=lambda t: None)
+        _estado_limpio()                     # la caza automática tiene tope diario
+        depredador.cazar("convertir temperatura", manual=False, avisar=lambda t: None)
+        assert vistos == [True, False], vistos
+        assert not depredador._instalar_ahora()
+        _estado_limpio()
+    finally:
+        p.quitar()
 
 
 # ------------------------------------------------------------------

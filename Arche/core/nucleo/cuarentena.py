@@ -377,6 +377,13 @@ _PROHIBIDO_SOBRE_OS = {"rename", "replace", "renames", "chdir", "putenv"}
 _PERMISOS = {
     "archivos": {"imports": {"os", "pathlib", "glob", "csv", "io", "zipfile"}, "llamadas": {"open"}},
     "red": {"imports": {"urllib", "http", "requests"}, "llamadas": set()},
+    # «escribir»: puede CREAR archivos nuevos. Borrar, renombrar, mover y ejecutar programas siguen prohibidos
+    # aquí, y además el Depredador le agrega una guardia que en ejecución solo deja escribir en
+    # Database/convertidos (y en la carpeta temporal). Siempre pide tu permiso antes de instalarse.
+    # remove/unlink: para borrar sus propios archivos temporales; la guardia en ejecución solo lo deja
+    # dentro de Database/convertidos y de la carpeta temporal (renombrar, mover y rmtree siguen prohibidos).
+    "escribir": {"imports": {"os", "pathlib", "csv", "io", "zipfile"},
+                 "llamadas": {"open", "write_text", "write_bytes", "remove", "unlink"}},
 }
 
 
@@ -410,7 +417,7 @@ def revisar_habilidad(codigo, permisos=()):
             suelta = isinstance(nodo.func, ast.Name) or base == "builtins"
             if nombre in _LLAMADAS_EJECUCION and not suelta:
                 pass                                       # re.compile(), model.eval(): no son las de Python
-            elif nombre in _PROHIBIDO_SIEMPRE_LLAMADA:
+            elif nombre in _PROHIBIDO_SIEMPRE_LLAMADA and nombre not in llamadas_ok:
                 return False, f"usa {nombre}()"
             if base in ("os", "shutil") and nombre in _PROHIBIDO_SOBRE_OS:
                 return False, f"usa {base}.{nombre}()"
@@ -419,8 +426,10 @@ def revisar_habilidad(codigo, permisos=()):
                     return False, "abre archivos sin tener permiso"
                 modo = nodo.args[1] if len(nodo.args) > 1 else next(
                     (k.value for k in nodo.keywords if k.arg == "mode"), None)
-                if modo is not None and not (isinstance(modo, ast.Constant) and set(str(modo.value)) <= set("rbt")):
-                    return False, "intenta escribir archivos (solo se permite leer)"
+                permitido = set("rbt") | (set("wxa+") if "escribir" in permisos else set())
+                if modo is not None and not (isinstance(modo, ast.Constant) and set(str(modo.value)) <= permitido):
+                    return False, "intenta escribir archivos (solo se permite leer)" if "escribir" not in permisos \
+                        else "abre archivos con un modo que no puedo comprobar"
         if isinstance(nodo, ast.Attribute) and nodo.attr.startswith("__") and nodo.attr not in ("__name__", "__init__"):
             return False, f"usa {nodo.attr}"
     funciones = {n.name for n in arbol.body if isinstance(n, ast.FunctionDef)}
