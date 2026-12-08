@@ -49,52 +49,6 @@ RX_TUTORIAL = re.compile(r"(?i)\b(godot|unity|unreal|blender|python|javascript|j
 ESCENAS_TUTORIAL = ("editor", "ventana", "codigo", "tecla", "resultado", "navegador")
 
 
-def _recortar_catalogo(sistema, tema, tut):
-    """El catálogo de escenas es lo más largo del prompt y el plan gratis de Groq solo admite ~8000 tokens por minuto:
-    se quitan las plantillas que NO sirven a este tema (personajes y maquetas en temas técnicos, ventanas de programa si no es un tutorial)."""
-    quitar = set()
-    if not RX_VIDA.search(tema):
-        quitar |= {"ejemplo", "vineta"}
-    if not RX_WEB.search(tema) and not RX_VIDA.search(tema):
-        quitar |= {"maqueta"}
-    if not tut:
-        quitar |= {"ventana", "codigo", "tecla", "resultado"}
-    quitar.add("anatomia")                                   # «ilustracion» ya cumple su papel con dibujos de verdad
-    if not re.search(r"\d{3,4}|historia|siglo|a[ñn]os?|fecha|cu[aá]ndo|pa[ií]s|mapa|ciudad|regi[oó]n|continente|mundo|precio|costo|cuesta|porcentaje|minutos|horas", tema, re.I):
-        quitar |= {"linea_tiempo", "mapa", "barras"}
-    salida = []
-    for linea in sistema.split("\n"):
-        m = re.match(r'\s+· "([a-z_]+)"', linea)
-        if m and m.group(1) in quitar:
-            continue
-        if linea.lstrip().startswith('· "ventana", "codigo"') and not tut:
-            continue
-        salida.append(linea)
-    return "\n".join(salida)
-
-
-def _compactar(sistema):
-    """Último recurso para el límite por minuto de Groq: resume las secciones de psicología (retención y fórmula del gancho)."""
-    i = sistema.find("RETENCIÓN (")
-    if i < 0:
-        return sistema
-    fin = [sistema.find(m, i) for m in ("ALERTA DE APERTURA", "QUIZ A MEDIA", "TRES APERTURAS", "REGLAS DE ESTILO")]
-    fin = min([x for x in fin if x > 0] or [len(sistema)])
-    j = sistema.find("REGLAS DE COHERENCIA (se revisan)")
-    k = sistema.find('Cada escena lleva "sec"', j) if j > 0 else -1
-    if j > 0 and k > j:
-        reglas = ("REGLAS: (1) lo que el gancho promete SE VE en pantalla; el gancho abre con LA COSA del tema (ilustración del aparato completo o foto) y un texto fuerte, "
-                  "nunca un icono genérico. (2) Cada escena pertenece al tema: en temas técnicos sin personajes, casas ni chats; sin «maqueta» salvo webs o mensajes. "
-                  "(3) cifras, barras y fechas solo de las fuentes. (4) nombres exactos de las partes. (5) algo cambia cada 2 a 3 segundos. (6) rellena «continuacion» con "
-                  "algo concreto que falte. MUESTRA LA COSA REAL: la primera escena del dato es una «foto» o «ilustracion» de la cosa (un programa o una web: «navegador», "
-                  "«ventana» o «editor»). ")
-        sistema = sistema[:j] + reglas + sistema[k:]
-        i = sistema.find("RETENCIÓN (")
-    corto = ("RETENCIÓN: la primera frase (máx. 9 palabras) contradice lo que la gente cree o muestra lo que está en juego, con un hecho concreto del tema, sin saludo; "
-             "la segunda promete algo concreto que se cumple al final; frases cortas, un re-gancho cada 8 a 10 segundos, un momento «ajá» y nada de relleno.\n\n")
-    return sistema[:i] + corto + sistema[fin:]
-
-
 RX_HUMANO = re.compile(r"person|human|gente|cerebro|\bojos?\b|coraz[oó]n|hombre|mujer|cuerpo|ni[ñn]o|mano\b|cabeza", re.I)
 
 
