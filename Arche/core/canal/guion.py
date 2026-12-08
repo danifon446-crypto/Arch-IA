@@ -213,6 +213,13 @@ def _prompt_usuario(tema, categoria, alcance, fuentes, tipo, familia, toque, cor
     partes = ["TEMA: %s" % tema, "CATEGORÍA: %s · ALCANCE: %s" % (categoria, alcance),
               aperturas.bloque_prompt(tipo, EVITAR_INICIOS).rstrip(),
               "FAMILIA DE ÁNGULO: %s (conviértela en un ángulo concreto y propio para este tema)" % familia]
+    from . import logica as _lg
+    if _lg.detectar(tema):
+        partes.append("ORDEN DEL DATO (obligatorio: cada parte coincide con una escena del video): 1) qué es la compuerta, en palabras de todos los días, "
+                      "con sus entradas y su salida; 2) cuándo se enciende la salida, con el ejemplo de dos interruptores y un LED; 3) la tabla de verdad, "
+                      "diciendo los casos en voz alta; 4) el chip: cuántas compuertas trae y qué patas son las entradas y la salida de la primera. "
+                      "Para patas y tabla usa SOLO los datos del extracto de la «base de lógica digital». El «úsalo» es armar la prueba: interruptores en las "
+                      "entradas, un LED con su resistencia en la salida y la alimentación del chip.")
     if toque:
         partes.append("OBSERVACIÓN DEL AUTOR (incorpórala tal cual, sin inventar hechos nuevos a partir de ella): %s" % toque)
     for i, f in enumerate(fuentes):
@@ -247,7 +254,8 @@ RX_WEB = re.compile(r"\bweb\b|p[aá]gina|app\b|aplicaci[oó]n|mensaje|correo|wha
 def validar(g, palabras_cierre=18, tipo=None):
     p = []
     tema = _TEMA.get("x", "")
-    if tema and g.get("estilo") != "tutorial":
+    from . import logica as _lg
+    if tema and g.get("estilo") != "tutorial" and not _lg.detectar(tema):      # (en compuertas/chips las escenas las arma logica.py)
         esc_ = g.get("escenas") or []
         if not RX_VIDA.search(tema):
             if any(x.get("tipo") in ("ejemplo", "vineta") for x in esc_):

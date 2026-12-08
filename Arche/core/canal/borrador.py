@@ -126,6 +126,10 @@ def producir(tema, categoria=None, alcance="Global", fuente_url=None, toque="", 
             progreso("No pude leer la fuente que indicaste (%s). Sigo con la búsqueda." % fuente_url[:60])
         urls = fuentes.buscar(tema, cat, alcance)
         fts = propia + fuentes.descargar_varias(urls, 3 - len(propia), tema)
+        from . import logica
+        _lg = logica.detectar(tema)
+        if _lg:                                          # compuerta o chip lógico: datos exactos (patas, tabla de verdad) como fuente local
+            fts = fts + [logica.paquete_conocimiento(_lg)]
         escribir_json(carpeta(vid) / "fuentes_texto.json", fts)
         est["fuentes"] = [{"url": f["url"], "fuerza": f["fuerza"], "nombre": fuentes.nombre_corto(f["url"])} for f in fts]
         es_obj = bool(ilustra.buscar(tema)) or bool(re.search(r"c[oó]mo funciona|qu[eé] es (un|una)\b", tema.lower()))
@@ -337,6 +341,11 @@ def _armar_medios(vid, progreso=_noop, backend=None):
     progreso("Voz usada: %s%s" % (usada, "" if natural or not nivel_robot else " + efecto robot " + nivel_robot))
     voz_mix = audio.robotizar(info["audio"], d / "voz_robot.wav", nivel_robot) if nivel_robot else info["audio"]
     escenas = list(g.get("escenas") or imagenes.respaldo_desde_pantalla(g))
+    try:
+        from . import logica
+        escenas = logica.mejorar_escenas(escenas, g, est["tema"])      # compuertas y chips lógicos: escenas hechas con datos exactos
+    except Exception as ex:
+        progreso("Escenas de lógica digital omitidas: %s" % str(ex)[:100])
     if g.get("alerta"):                                  # la alerta abre el video (dura lo que la primera frase)
         if len([e for e in escenas if e.get("sec") == "gancho"]) >= 2:
             escenas.remove(next(e for e in escenas if e.get("sec") == "gancho"))

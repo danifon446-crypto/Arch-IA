@@ -30,10 +30,20 @@ Reglas de seguridad: nunca toca tu PC, solo en nivel total cambia codigo (y solo
 unos minutos sin hablarle, se frena apenas vuelves a escribir, y cada tarea tiene su propio
 descanso (no repite lo mismo a cada rato). Todo queda anotado: 'que has mejorado'.
 
+Agenda adaptativa (el reloj de cada tarea ya no es fijo):
+  * si una tarea cara (estudio, redes, codigo, propuestas, autocodigo) no produce nada varias veces
+    seguidas, se va espaciando hasta 4 veces su descanso; cuando vuelve a producir, recupera su ritmo.
+  * si hay trabajo acumulado (ejemplos tuyos sin importar, 5 o mas frases que no entendio) se
+    adelanta, sin esperar todo el descanso (minimo 30 min entre repeticiones).
+  * si una tarea falla 3 veces seguidas se pausa 24 h y avisa una sola vez ('mejorate ahora' la reintenta).
+  * una tarea que se cuelga (internet caido, nube que no responde) se abandona a los minutos de su
+    limite y el ciclo sigue con lo demas, en vez de dejar todo el piloto automatico parado.
+  * las frases que no entendio ya no se pierden si hay mas de 6 en un ciclo: se siguen en el proximo.
+El estado se guarda con core/guardado.py (atomico, con copia .bak), no se pierde si se cierra Arche a medias.
+
 Lo que toca el sistema esta en funciones "_" para poder probarlo sin Windows ni internet.
 """
 
-import json
 import os
 import re
 import threading
@@ -42,6 +52,7 @@ import traceback
 import unicodedata
 from datetime import datetime
 
+from core.guardado import guardar_json, leer_json
 from core.rutas import DATABASE
 
 ARCHIVO = os.path.join(DATABASE, "mejora_continua.json")
@@ -60,6 +71,21 @@ SOLO_ESTOS_ARCHIVOS_NUNCA = {"main.py", "core/mejora_continua.py", "core/IA/auto
 CARPETA_RESPALDOS = os.path.join(DATABASE, "mejora_respaldos")
 MAX_FALLOS_POR_CICLO = 6
 HISTORIAL_MAX = 40
+
+# Agenda adaptativa: el reloj fijo (DESCANSO) es solo la base; lo que ve que hace falta la adelanta
+# y lo que no da resultados la espacia, para no gastar nube ni CPU en vano.
+BACKOFF_TAREAS = ("codigo", "estudio", "redes", "propuestas", "autocodigo")   # las caras
+BACKOFF_MAX = 4                 # una tarea que no produce nada espera hasta 4 veces su descanso
+ESPERA_URGENTE = 30 * 60        # si hay trabajo acumulado, la tarea puede repetirse pasados 30 min
+FALLOS_PARA_URGENCIA = 5        # frases no entendidas acumuladas que adelantan la tarea 'fallos'
+ERRORES_PARA_PAUSAR = 3         # errores seguidos tras los cuales una tarea se pausa
+PAUSA_POR_ERRORES = 24 * HORA
+# Tiempo maximo por tarea (segundos). Una tarea colgada (internet caido, nube que no responde) ya no
+# detiene para siempre todo el piloto automatico. 'pruebas' y 'autocodigo' no llevan limite aqui
+# porque ya tienen el suyo (subprocess con timeout) y cortar a la mitad un cambio de codigo es peor.
+LIMITE_TAREA = {"datos": 20 * 60, "fallos": 30 * 60, "limpieza": 10 * 60, "estudio": 45 * 60,
+                "codigo": 20 * 60, "redes": 30 * 60, "propuestas": 30 * 60}
+FALLOS_VISTOS_MAX = 300
 
 _lock = threading.Lock()
 _ultimo_latido = time.time()
@@ -90,19 +116,16 @@ def _ahora():
 # ------------------------------------------------------------------
 
 def _cargar():
-    try:
-        with open(ARCHIVO, "r", encoding="utf-8") as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    """Lee el estado. Si el archivo quedó dañado, guardado.leer_json lo aparta y recupera la copia anterior
+    (antes se perdía todo el historial y los descansos sin avisar)."""
+    d = leer_json(ARCHIVO, defecto={}, tipo=dict)
+    return d if isinstance(d, dict) else {}
 
 
 def _guardar(datos):
+    """Guarda de forma atómica (archivo temporal + os.replace): nunca queda a medias aunque se cierre Arché."""
     try:
-        os.makedirs(os.path.dirname(ARCHIVO), exist_ok=True)
-        with open(ARCHIVO, "w", encoding="utf-8") as f:
-            json.dump(datos, f, indent=2, ensure_ascii=False)
+        guardar_json(ARCHIVO, datos, indent=2)
     except OSError:
         pass
 
@@ -127,11 +150,23 @@ def latido():
     _ultimo_latido = time.time()
 
 
+def _contador(d, campo, tarea, valor=None):
+    """Lee (o fija, si se da `valor`) un contador por tarea dentro del estado `d`."""
+    cuentas = d.setdefault(campo, {})
+    if valor is not None:
+        cuentas[tarea] = valor
+    return int(cuentas.get(tarea, 0))
+
+
 def _anotar(tarea, texto, ahora=None):
-    """Guarda el resultado de una tarea (y su hora, para el descanso) y lo deja como 'no visto'."""
+    """Guarda el resultado de una tarea (y su hora, para el descanso) y lo deja como 'no visto'.
+    Una tarea que dio resultado vuelve a su ritmo normal y se le borran los errores."""
     with _lock:
         d = _cargar()
         d.setdefault("ultima", {})[tarea] = ahora if ahora is not None else _ahora()
+        _contador(d, "vacias", tarea, 0)
+        _contador(d, "errores", tarea, 0)
+        (d.get("suspendida") or {}).pop(tarea, None)
         hist = d.setdefault("historial", [])
         hist.append({"t": ahora if ahora is not None else _ahora(), "tarea": tarea, "texto": texto, "visto": False})
         d["historial"] = hist[-HISTORIAL_MAX:]
@@ -139,17 +174,74 @@ def _anotar(tarea, texto, ahora=None):
 
 
 def _tocar(tarea, ahora=None):
-    """Marca que la tarea se intento (para respetar el descanso) sin anotar nada en el historial."""
+    """Marca que la tarea se intento y no tuvo nada que hacer (respeta el descanso, sin historial).
+    Si pasa varias veces seguidas, la tarea se va espaciando (ver espera_de)."""
     with _lock:
         d = _cargar()
         d.setdefault("ultima", {})[tarea] = ahora if ahora is not None else _ahora()
+        _contador(d, "vacias", tarea, _contador(d, "vacias", tarea) + 1)
+        _contador(d, "errores", tarea, 0)
         _guardar(d)
+
+
+def _registrar_error(tarea, error, ahora=None):
+    """Una tarea fallo. A los ERRORES_PARA_PAUSAR seguidos se pausa un dia (y se avisa una sola vez),
+    en vez de fallar y llenar el historial cada ciclo."""
+    ahora = ahora if ahora is not None else _ahora()
+    with _lock:
+        d = _cargar()
+        d.setdefault("ultima", {})[tarea] = ahora
+        n = _contador(d, "errores", tarea) + 1
+        _contador(d, "errores", tarea, n)
+        detalle = f"{type(error).__name__}: {error}"
+        if n >= ERRORES_PARA_PAUSAR:
+            # El contador NO se borra: pasada la pausa, un solo fallo más la vuelve a pausar.
+            # Solo se borra cuando la tarea funciona de verdad (_anotar / _tocar).
+            d.setdefault("suspendida", {})[tarea] = ahora + PAUSA_POR_ERRORES
+            texto = (f"la tarea '{tarea}' falló {n} veces seguidas ({detalle}); la pauso {PAUSA_POR_ERRORES // HORA} h "
+                     f"para no gastar recursos. Con 'mejorate ahora' la intento de nuevo.")
+        else:
+            texto = f"la tarea '{tarea}' falló ({detalle}); la dejo para después."
+        hist = d.setdefault("historial", [])
+        hist.append({"t": ahora, "tarea": "error", "texto": texto, "visto": False})
+        d["historial"] = hist[-HISTORIAL_MAX:]
+        _guardar(d)
+
+
+def espera_de(tarea, estado=None):
+    """Segundos de descanso reales de la tarea: su base, multiplicada (hasta BACKOFF_MAX) si las ultimas
+    veces no produjo nada. Solo las tareas caras se espacian; las baratas siguen a su ritmo."""
+    estado = estado if estado is not None else _cargar()
+    espera = DESCANSO[tarea]
+    if tarea in BACKOFF_TAREAS:
+        espera *= min(BACKOFF_MAX, 1 + _contador(estado, "vacias", tarea) // 2)
+    return espera
+
+
+def _es_urgente(tarea):
+    """True si la tarea tiene trabajo acumulado que no conviene dejar esperando todo su descanso."""
+    try:
+        if tarea == "datos":
+            return _ejemplos_pendientes() > 0
+        if tarea == "fallos":
+            if not _nube_lista():
+                return False
+            desde = _cargar().get("fallos_hasta", 0)
+            return len(_nuevos_fallos(desde)) >= FALLOS_PARA_URGENCIA
+    except Exception:
+        pass
+    return False
 
 
 def toca(tarea, ahora=None):
     ahora = ahora if ahora is not None else _ahora()
-    ult = (_cargar().get("ultima") or {}).get(tarea, 0)
-    return ahora - ult >= DESCANSO[tarea]
+    d = _cargar()
+    if ahora < (d.get("suspendida") or {}).get(tarea, 0):
+        return False                                    # pausada por errores seguidos
+    transcurrido = ahora - (d.get("ultima") or {}).get(tarea, 0)
+    if transcurrido >= espera_de(tarea, d):
+        return True
+    return transcurrido >= ESPERA_URGENTE and _es_urgente(tarea)
 
 
 # ------------------------------------------------------------------
@@ -547,18 +639,26 @@ def tarea_datos():
     return " y ".join(partes) or None
 
 
+def _nuevos_fallos(desde):
+    """Frases no entendidas desde `desde` que todavia no se le han preguntado a la nube."""
+    vistas = set(_cargar().get("fallos_vistos") or [])
+    return [f for f in _comandos_fallidos(desde) if _sin_tildes(f) not in vistas]
+
+
 def tarea_fallos():
     if not _nube_lista():
         return None
     d = _cargar()
     desde = d.get("fallos_hasta", 0)
-    candidatas = _comandos_fallidos(desde)[:MAX_FALLOS_POR_CICLO]
+    todas = _nuevos_fallos(desde)
+    candidatas = todas[:MAX_FALLOS_POR_CICLO]
     if not candidatas:
         return None
-    aprendidas = []
+    aprendidas, preguntadas = [], []
     for frase in candidatas:
         if _detener.is_set() or not _nube_lista():
             break
+        preguntadas.append(_sin_tildes(frase))
         try:
             r = _preguntar_a_la_nube(frase)
         except Exception:
@@ -567,7 +667,12 @@ def tarea_fallos():
             aprendidas.append(f"«{frase}» → {r[0]}")
     with _lock:
         d = _cargar()
-        d["fallos_hasta"] = _ahora()
+        # Antes se avanzaba la fecha aunque sobraran frases y esas se perdian sin aprenderlas. Ahora se
+        # recuerdan las ya preguntadas y la fecha solo avanza cuando no queda ninguna pendiente.
+        vistas = (list(d.get("fallos_vistos") or []) + preguntadas)[-FALLOS_VISTOS_MAX:]
+        d["fallos_vistos"] = vistas
+        if len(todas) <= len(preguntadas):
+            d["fallos_hasta"] = _ahora()
         _guardar(d)
     if aprendidas:
         return "aprendí de frases que no había entendido: " + "; ".join(aprendidas)
@@ -669,6 +774,44 @@ def _hay_pausa(ahora=None):
     return ahora - _ultimo_latido < INACTIVIDAD
 
 
+class _SigueCorriendo(Exception):
+    """La ejecucion anterior de la tarea (que pasó de su límite) sigue viva: no se lanza otra encima."""
+
+
+_abandonadas = {}                   # tarea -> hilo que se pasó del limite y se dejó atrás
+
+
+def _correr_tarea(nombre):
+    """Corre la tarea. Las que tienen LIMITE_TAREA van en un hilo aparte: si se pasan, se abandonan
+    (no se puede matar un hilo) y se lanza TimeoutError, así el ciclo sigue con lo demás."""
+    funcion = TAREAS[nombre]
+    limite = LIMITE_TAREA.get(nombre)
+    if not limite:
+        return funcion()
+    previo = _abandonadas.get(nombre)
+    if previo is not None:
+        if previo.is_alive():
+            raise _SigueCorriendo(nombre)
+        _abandonadas.pop(nombre, None)
+    caja = {}
+
+    def _trabajo():
+        try:
+            caja["texto"] = funcion()
+        except BaseException as e:       # se devuelve al hilo del ciclo para tratarlo igual que antes
+            caja["error"] = e
+
+    hilo = threading.Thread(target=_trabajo, name=f"arche-mejora-{nombre}", daemon=True)
+    hilo.start()
+    hilo.join(limite)
+    if hilo.is_alive():
+        _abandonadas[nombre] = hilo
+        raise TimeoutError(f"pasó de {max(1, round(limite / 60))} min sin terminar")
+    if "error" in caja:
+        raise caja["error"]
+    return caja.get("texto")
+
+
 def ciclo(forzar=False, ahora=None):
     """Hace las tareas que tocan. Devuelve la lista de textos anotados."""
     global _trabajando
@@ -683,12 +826,13 @@ def ciclo(forzar=False, ahora=None):
             if not forzar and not toca(nombre, ahora):
                 continue
             try:
-                texto = TAREAS[nombre]()
+                texto = _correr_tarea(nombre)
+            except _SigueCorriendo:
+                continue
             except Exception as e:           # una tarea rota nunca tumba al resto
                 traceback.print_exc()
                 texto = None
-                _tocar(nombre, ahora)
-                _anotar("error", f"la tarea '{nombre}' falló ({type(e).__name__}: {e}); la dejo para después.", ahora)
+                _registrar_error(nombre, e, ahora)
                 continue
             if texto:
                 _anotar(nombre, texto, ahora)
@@ -755,10 +899,17 @@ def _describir_estado():
     _msg(f"Mejora automática {descr}.")
     d = _cargar()
     ult = d.get("ultima") or {}
+    pausadas = d.get("suspendida") or {}
+    ahora = _ahora()
     for nombre in POR_NIVEL[n]:
         t = ult.get(nombre)
         cuando = datetime.fromtimestamp(t).strftime("%d/%m %H:%M") if t else "todavía no"
-        print(f"  • {nombre}: última vez {cuando}")
+        extra = ""
+        if pausadas.get(nombre, 0) > ahora:
+            extra = f" (en pausa por errores hasta {datetime.fromtimestamp(pausadas[nombre]).strftime('%d/%m %H:%M')})"
+        elif espera_de(nombre, d) > DESCANSO[nombre]:
+            extra = f" (la espacio a cada {espera_de(nombre, d) // HORA} h porque últimamente no encuentra nada)"
+        print(f"  • {nombre}: última vez {cuando}{extra}")
     hist = d.get("historial", [])[-5:]
     if hist:
         _msg("Lo último que hice:")

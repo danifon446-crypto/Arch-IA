@@ -72,6 +72,9 @@ def revisar(g, tema, tutorial=False):
         if len(_t5(q["pregunta"]) & (_t5(dat + " " + gan) | con)) < 1 or (RX_CATALOGO.search(q["pregunta"]) and not RX_PIDE_DATOS.search(tema)):
             p.append(("F23", "el quiz pregunta algo que el video no explica o un dato de catálogo: pregunta por el concepto principal que enseña el dato"))
     esc = [e for e in (g.get("escenas") or []) if isinstance(e, dict)]
+    from . import logica
+    if logica.detectar(tema):                         # las escenas de compuertas y chips las arma logica.py con datos exactos
+        esc = []
     campo = con | _t5(hablado) | _t5(" ".join(str(a.get("texto", "")) for a in (g.get("afirmaciones") or []) if isinstance(a, dict)))
     vistos = {}
     for i, e in enumerate(esc):

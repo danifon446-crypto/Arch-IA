@@ -55,7 +55,7 @@ def nombre_corto(url):
     mapa = {"who.int": "OMS", "paho.org": "OPS", "cdc.gov": "CDC", "nih.gov": "NIH", "nhs.uk": "NHS",
             "mayoclinic.org": "Mayo Clinic", "superfinanciera.gov.co": "Superfinanciera",
             "banrep.gov.co": "Banco de la República", "sic.gov.co": "SIC", "dian.gov.co": "DIAN",
-            "minsalud.gov.co": "MinSalud", "wikipedia.org": "Wikipedia", "britannica.com": "Britannica", "nasa.gov": "NASA", "ieee.org": "IEEE", "fogafin.gov.co": "Fogafín", "nist.gov": "NIST", "cisa.gov": "CISA"}
+            "minsalud.gov.co": "MinSalud", "wikipedia.org": "Wikipedia", "britannica.com": "Britannica", "nasa.gov": "NASA", "ieee.org": "IEEE", "fogafin.gov.co": "Fogafín", "nist.gov": "NIST", "cisa.gov": "CISA", "base-logica-digital": "Base de lógica digital de Arché"}
     for k, v in mapa.items():
         if host == k or host.endswith("." + k):
             return v

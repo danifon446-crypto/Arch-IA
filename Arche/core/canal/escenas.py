@@ -552,6 +552,12 @@ def _dibujar(e, tl, fondo, nivel=0.0, dur=5.0, i_escena=0):
     if tipo == "ia" and e.get("clip"):
         return _clip_ia(e, tl, fondo)
     from . import escenas2, escenas3
+    if tipo.startswith("logica_"):                                   # compuertas y chips lógicos (core/canal/logica.py)
+        from . import logica
+        escenas2.escenario(fondo, e, tl)
+        escenas2.atmosfera(fondo, tl)
+        logica.dibujar(tipo, fondo, e, tl, dur)
+        return fondo
     if tipo == "alerta":
         escenas3.alerta(fondo, e, tl)
         return fondo

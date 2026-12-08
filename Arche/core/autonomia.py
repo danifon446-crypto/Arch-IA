@@ -9,7 +9,10 @@ limites claros. Tres niveles (se cambia con "nivel de autonomia <nivel>"):
   * apagada   -> no hace nada por su cuenta.
   * avisos    -> (por defecto) te AVISA y te SUGIERE; nunca ejecuta nada solo.
   * proactiva -> ademas, repite por su cuenta los habitos que tu le aprobaste
-                 con "siempre", y solo si son acciones seguras.
+                 con "siempre" (solo acciones seguras) y, cuando un sensor avisa (memoria,
+                 CPU, disco), corre sola el diagnostico de SOLO LECTURA (que consume mas,
+                 que se puede limpiar) en vez de esperar el "si". Cerrar o borrar sigue
+                 siendo siempre decision tuya.
 
 Que vigila (cada minuto, en segundo plano):
   * bateria baja sin cargar, memoria o procesador al limite sostenido, disco casi lleno.
@@ -28,7 +31,6 @@ Lo que toca el sistema (sensores, ejecutar una orden, el reloj) esta en funcione
 "_" para poder probarlo sin Windows.
 """
 
-import json
 import os
 import re
 import threading
@@ -36,6 +38,7 @@ import unicodedata
 from datetime import datetime, timedelta
 
 from core import configuracion
+from core.guardado import guardar_json, leer_json
 from core.rutas import DATABASE
 
 ARCHIVO = os.path.join(DATABASE, "autonomia.json")
@@ -54,6 +57,16 @@ _SEGURAS = re.compile(
 _PROHIBIDAS = re.compile(
     r"\b(apaga|apagar|reinicia|cierra|cerrar|borra|borrar|elimina|eliminar|limpia|limpiar|mueve|mover|teclea|"
     r"presiona|bloquea|suspende|formatea|desinstala|instala|libera|restaura|sesion)\b")
+
+# Diagnosticos que en modo "proactiva" Arché corre SOLA cuando un sensor avisa. Son solo de lectura
+# (listan qué consume CPU/RAM o qué se podría limpiar; no cierran ni borran nada). Lo que sí
+# cambia algo (cerrar programas, limpiar) lo sigue pidiendo el usuario: la clave es lo que sugería
+# el aviso, el valor es el diagnostico de solo lectura que lo reemplaza.
+_DIAGNOSTICO_SOLO_LECTURA = {
+    "libera memoria": ("que consume mas memoria", "Di «libera memoria» si quieres cerrar algo."),
+    "que consume mas cpu": ("que consume mas cpu", ""),
+    "que puedo limpiar": ("que puedo limpiar", "No borré nada: dime «limpia todo» si quieres que lo haga."),
+}
 
 _lock = threading.Lock()
 _estado = {"cuentas": {"memoria": 0, "cpu": 0}, "ultimo_aviso": {}, "ultima_vez_resumen": None}
@@ -81,19 +94,16 @@ def _ahora():
 
 
 def _cargar():
-    try:
-        with open(ARCHIVO, "r", encoding="utf-8") as f:
-            datos = json.load(f)
-        return datos if isinstance(datos, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    """Lee los habitos. Si el archivo quedó dañado, guardado.leer_json lo aparta y recupera la copia anterior
+    (antes se perdían todos los hábitos aprendidos sin avisar)."""
+    datos = leer_json(ARCHIVO, defecto={}, tipo=dict)
+    return datos if isinstance(datos, dict) else {}
 
 
 def _guardar(datos):
+    """Guarda de forma atómica (archivo temporal + os.replace): nunca queda a medias aunque se cierre Arché."""
     try:
-        os.makedirs(os.path.dirname(ARCHIVO), exist_ok=True)
-        with open(ARCHIVO, "w", encoding="utf-8") as f:
-            json.dump(datos, f, indent=2, ensure_ascii=False)
+        guardar_json(ARCHIVO, datos, indent=2)
     except OSError:
         pass
 
@@ -264,6 +274,15 @@ def _ejecutar(cmd):
     return False
 
 
+def _diagnosticar(orden, cierre=""):
+    """Corre un diagnostico de solo lectura y, si quedó algo por decidir, se lo recuerda al usuario."""
+    try:
+        if _ejecutar(orden) and cierre:
+            _msg(cierre)
+    except Exception:
+        pass
+
+
 # ------------------------------------------------------------------
 # Revisar (lo que hace el vigilante cada minuto)
 # ------------------------------------------------------------------
@@ -287,7 +306,15 @@ def revisar(ahora=None, sensores=None):
             continue
         _estado["ultimo_aviso"][clave] = ahora
         dicho.append(texto)
-        if sugerido:
+        diagnostico = _DIAGNOSTICO_SOLO_LECTURA.get(sugerido) if (n == "proactiva" and sugerido) else None
+        if diagnostico:
+            # Proactiva: no espera el "si". Hace sola la parte de solo lectura y deja lo demás al usuario.
+            orden, cierre = diagnostico
+            aviso = texto.split("¿")[0].strip()
+            _msg(f"{aviso} Reviso qué lo causa por mi cuenta:")
+            dicho.append(f"auto:{orden}")
+            threading.Thread(target=_diagnosticar, args=(orden, cierre), daemon=True).start()
+        elif sugerido:
             _sugerir(sugerido, clave, texto + " (di «sí» y lo hago)", "sensor", ahora)
         else:
             _msg(texto)
@@ -320,11 +347,12 @@ def resumen_del_dia(ahora=None, forzar=False):
     if nivel() == "apagada":
         return []
     hoy = ahora.date().isoformat()
-    datos = _cargar()
-    if not forzar and datos.get("ultimo_resumen") == hoy:
-        return []
-    datos["ultimo_resumen"] = hoy
-    _guardar(datos)
+    with _lock:                     # el vigilante tambien escribe este archivo desde otro hilo
+        datos = _cargar()
+        if not forzar and datos.get("ultimo_resumen") == hoy:
+            return []
+        datos["ultimo_resumen"] = hoy
+        _guardar(datos)
     saludo = "Buenos días" if ahora.hour < 12 else "Buenas tardes" if ahora.hour < 19 else "Buenas noches"
     lineas = [f"{saludo}. Son las {ahora.strftime('%H:%M')}."]
     try:
@@ -425,7 +453,8 @@ def _describir_estado():
     n = nivel()
     descr = {"apagada": "apagada: no hago nada por mi cuenta",
              "avisos": "avisos: te aviso y te sugiero, pero no hago nada solo",
-             "proactiva": "proactiva: además hago solo los hábitos seguros que me aprobaste con «siempre»"}[n]
+             "proactiva": "proactiva: además hago solo los hábitos seguros que me aprobaste con «siempre» y miro sola qué causa "
+                          "los avisos de memoria, procesador y disco (solo leo, no cierro ni borro nada)"}[n]
     _msg(f"Autonomía {descr}.")
     habitos = (_cargar().get("habitos") or {})
     frecuentes = sorted(habitos.values(), key=lambda h: len(h.get("usos", [])), reverse=True)[:5]
@@ -453,33 +482,39 @@ def manejar(comando):
         elif arg == "avisos":
             _msg("Listo: te aviso y te sugiero cosas, pero no hago nada sin que me lo pidas.")
         else:
-            _msg("Listo: además de avisarte, haré solo los hábitos seguros que me apruebes con «siempre». "
+            _msg("Listo: además de avisarte, haré solo los hábitos seguros que me apruebes con «siempre» y, cuando un "
+                 "sensor avise (memoria, procesador, disco), miraré yo sola qué lo causa. "
                  "Nunca apago, cierro ni borro nada sin que me lo pidas.")
     elif intencion == "estado_autonomia":
         _describir_estado()
     elif intencion == "olvidar_habitos":
-        datos = _cargar()
-        datos["habitos"] = {}
-        _guardar(datos)
+        with _lock:                 # el vigilante escribe este archivo desde otro hilo
+            datos = _cargar()
+            datos["habitos"] = {}
+            _guardar(datos)
         _msg("Listo, olvidé los hábitos que había notado.")
     elif intencion == "responder_sugerencia":
         p, _pendiente = _pendiente, None
-        datos = _cargar()
-        h = (datos.get("habitos") or {}).get(p["clave"])
-        if arg == "no":
+        aprobado_ahora = False
+        with _lock:                 # leer-cambiar-guardar sin que se cruce con el vigilante
+            datos = _cargar()
+            h = (datos.get("habitos") or {}).get(p["clave"])
             if h is not None:
-                h["rechazos"] = h.get("rechazos", 0) + 1
-                _guardar(datos)
+                if arg == "no":
+                    h["rechazos"] = h.get("rechazos", 0) + 1
+                    _guardar(datos)
+                elif arg == "nunca":
+                    h["rechazos"] = RECHAZOS_MAX
+                    _guardar(datos)
+                elif arg == "siempre" and p["tipo"] == "habito":
+                    h["aprobado"] = aprobado_ahora = True
+                    _guardar(datos)
+        if arg == "no":
             _msg("Vale, no lo hago.")
         elif arg == "nunca":
-            if h is not None:
-                h["rechazos"] = RECHAZOS_MAX
-                _guardar(datos)
             _msg("Entendido, no te vuelvo a sugerir eso.")
         else:
-            if arg == "siempre" and h is not None and p["tipo"] == "habito":
-                h["aprobado"] = True
-                _guardar(datos)
+            if aprobado_ahora:
                 _msg("Anotado: lo haré solo a esa hora cuando estés en modo proactivo "
                      "('nivel de autonomia proactiva').")
             if not _ejecutar(p["cmd"]):

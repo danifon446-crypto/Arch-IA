@@ -467,6 +467,71 @@ def un_repo_que_solo_menciona_malware_no_se_absorbe_sin_permiso():
 
 
 # ------------------------------------------------------------------
+# Que la presa sea de lo que se pidió
+# ------------------------------------------------------------------
+
+@prueba
+def una_presa_de_otra_cosa_no_pasa_por_compartir_una_palabra():
+    tema = "convertir archivos pdf a word y word a pdf"
+    audiolibros = _repo_github("WhiskeyCoder/Qwen3-Audiobook-Converter",
+                               description="Convert ebooks (epub, pdf) to audiobooks with Qwen3 TTS")
+    bueno = _repo_github("dev/pdf2docx", description="Convert PDF to docx (Word) and back")
+    assert not depredador.encaja_con_tema(audiolibros, tema)
+    assert depredador.encaja_con_tema(bueno, tema)
+    # funciona con cualquier tema, no solo con pdf
+    assert not depredador.encaja_con_tema(_repo_github("a/audio-conv", description="audio file converter"),
+                                          "convertir temperatura")
+    assert depredador.encaja_con_tema(_repo_github("a/temp", description="temperature unit converter"),
+                                      "convertir temperatura")
+    assert depredador.encaja_con_tema(_repo_github("a/x", description="whatever"), "cosa rara sin traduccion")
+    # con 3 conceptos se perdona uno
+    tres = "extraer tabla de pdf a excel"
+    assert depredador.encaja_con_tema(_repo_github("a/t", description="extract table from pdf"), tres)
+    assert not depredador.encaja_con_tema(_repo_github("a/t", description="pdf viewer"), tres)
+    # y la búsqueda completa los descarta
+    p = Parche()
+    try:
+        p.poner(depredador, "busquedas_para", lambda t: ["convert pdf word"])
+        p.poner(depredador.time, "sleep", lambda s: None)
+        p.poner(depredador, "_get", lambda url, binario=False, **k: [audiolibros, bueno] if "api.github.com" in url else [])
+        p.poner(fuentes, "buscar", lambda f, c, get: [audiolibros, bueno] if f == "github" else [])
+        p.poner(depredador, "fuentes_activas", lambda: ["github"])
+        nombres = [r["full_name"] for r in depredador.buscar_presas(tema)]
+        assert nombres == ["dev/pdf2docx"], nombres
+    finally:
+        p.quitar()
+
+
+@prueba
+def la_habilidad_escrita_tiene_que_tratar_de_lo_pedido():
+    tema = "convertir archivos pdf a word y word a pdf"
+    ok, faltan = depredador.codigo_encaja_con_tema(HABILIDAD_BUENA, tema)      # es de temperaturas
+    assert not ok and "pdf" in faltan and "docx" in faltan, faltan
+    de_pdf = HABILIDAD_BUENA.replace('["celsius", "fahrenheit", "temperatura"]', '["pdf", "word", "docx"]')
+    assert depredador.codigo_encaja_con_tema(de_pdf, tema) == (True, [])
+    assert depredador.codigo_encaja_con_tema(HABILIDAD_BUENA, "convertir temperatura") == (True, [])
+    assert depredador.codigo_encaja_con_tema("def (", tema) == (True, [])      # la sintaxis la juzga otra revisión
+    from core.nucleo import analista
+    assert "no trata de lo que se pidió" in depredador._problema_de(HABILIDAD_BUENA, analista, cuarentena, tema)
+    assert depredador._problema_de(HABILIDAD_BUENA, analista, cuarentena, "convertir temperatura") == ""
+
+
+@prueba
+def si_la_presa_no_sirve_el_modelo_lo_dice_y_no_se_inventa_nada():
+    p = Parche()
+    try:
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "a.py"), "w", encoding="utf-8") as f:
+            f.write("def hacer_audio(x):\n    return x\n")
+        p.poner(comun, "pensar", lambda prompt, **k: "# NO_SIRVE")
+        codigo, motivo = depredador.digerir({"full_name": "a/b", "license": {"spdx_id": "MIT"}}, d, "pdf a word", ["pdf word"])
+        assert codigo is None and "no sirve" in motivo, motivo
+    finally:
+        p.quitar()
+        shutil.rmtree(d, ignore_errors=True)
+
+
+# ------------------------------------------------------------------
 # Comandos
 # ------------------------------------------------------------------
 
