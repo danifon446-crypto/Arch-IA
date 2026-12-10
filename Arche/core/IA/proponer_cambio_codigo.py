@@ -77,6 +77,12 @@ ARCHIVOS_PROTEGIDOS = {
     "core/interfaz/remoto.py",
     "core/whatsapp.py",
     "seguridad.py",
+    # Protocolo v4: sus reglas de permisos y aislamiento no se las puede aflojar sola.
+    "core/protocolo/permisos.py",
+    "core/protocolo/no_confiable.py",
+    "core/protocolo/laboratorio.py",
+    "core/protocolo/limites.py",
+    "core/protocolo/capacidades.py",
 }
 
 # Los "jueces": lo que decide si un cambio esta bien. Si Arché pudiera

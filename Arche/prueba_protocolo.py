@@ -11,6 +11,7 @@ Debe terminar diciendo "N/N pruebas pasaron".
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -30,7 +31,20 @@ from core.protocolo import (agente, autoevaluacion, base, biblioteca, capacidade
                             limites, memoria, no_confiable, objetivos, permisos, prompt, recuperacion)
 import core.protocolo as protocolo  # noqa: E402
 
+
+def _carpeta_ajena(prefijo):
+    """Carpeta temporal FUERA de AppData: en Windows %TEMP% vive dentro de AppData y el escudo del núcleo
+    bloquea esa carpeta a propósito (guarda sesiones y claves), así que ahí no sirve para probar permisos."""
+    c = tempfile.mkdtemp(prefix=prefijo)
+    if "appdata" in c.lower().replace("/", "\\").split("\\"):
+        shutil.rmtree(c, ignore_errors=True)
+        c = tempfile.mkdtemp(prefix=prefijo, dir=os.path.expanduser("~"))
+    _LIMPIAR.append(c)
+    return c
+
+
 PRUEBAS = []
+_LIMPIAR = []
 SALIDA = []
 
 
@@ -137,7 +151,7 @@ def rutas_solo_en_su_espacio_y_nunca_las_claves():
     dentro = os.path.join(permisos.espacio(), "a.txt")
     assert permisos.ruta_permitida(dentro)[0]
     assert not permisos.ruta_permitida(os.path.join(_TMP, "..", "otra", "x.txt"))[0]
-    carpeta = tempfile.mkdtemp(prefix="arche_extra_")
+    carpeta = _carpeta_ajena("arche_extra_")
     base.fijar_config("workspace", [carpeta])
     try:
         assert permisos.ruta_permitida(os.path.join(carpeta, "x.txt"))[0]
@@ -597,7 +611,7 @@ def el_agente_se_niega_a_lo_destructivo():
 @prueba
 def leer_un_archivo_fuera_del_espacio_pide_autorizacion_y_luego_continua():
     SALIDA.clear()
-    ajeno = os.path.join(tempfile.mkdtemp(prefix="arche_ajeno_"), "notas.txt")
+    ajeno = os.path.join(_carpeta_ajena("arche_ajeno_"), "notas.txt")
     with open(ajeno, "w", encoding="utf-8") as f:
         f.write("Reunión el lunes a las 9. Llevar el informe.")
     pedido = f"resume el archivo {ajeno}"
@@ -805,6 +819,8 @@ def main():
         except Exception:
             print(f"  MAL  {fn.__name__}")
             print("       " + traceback.format_exc().strip().replace("\n", "\n       "))
+    for c in _LIMPIAR:
+        shutil.rmtree(c, ignore_errors=True)
     print(f"\n{ok}/{len(PRUEBAS)} pruebas pasaron")
     sys.exit(0 if ok == len(PRUEBAS) else 1)
 

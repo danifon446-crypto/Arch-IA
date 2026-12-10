@@ -357,11 +357,15 @@ def habilidades_no_pueden_matar_procesos():
 # La caza completa en otras plataformas
 # ------------------------------------------------------------------
 
+_digerir_sin_presa_original = depredador.digerir_sin_presa
+
+
 def _preparar_caza(p, zips_por_url, fuentes_buenas):
     """Todo lo que saldría a internet o al modelo se reemplaza. fuentes_buenas: plataformas que contestan."""
     from core import web
     p.poner(web, "hay_internet", lambda forzar=False: True)
     p.poner(depredador.time, "sleep", lambda s: None)
+    p.poner(depredador, "digerir_sin_presa", lambda tema: (None, "sin plan B en esta prueba"))
     informes = []
     p.poner(comun, "informe", lambda t, **k: informes.append(t))
 
@@ -1006,6 +1010,126 @@ def una_habilidad_con_escapes_invalidos_se_corrige_y_la_de_pdf_word_cede_ante_pd
         assert h.ejecutar("hola") == "No se encontró ningún archivo válido en el mensaje."
     finally:
         shutil.rmtree(d, ignore_errors=True)
+
+
+
+HABILIDAD_ZIP = """# NECESITA: archivos, escribir
+import os
+import zipfile
+
+PALABRAS = ["comprime", "carpeta", "zip", "comprimir"]
+DESCRIPCION = "Comprime una carpeta en un archivo zip"
+
+def ejecutar(texto):
+    ruta = _carpeta_de(texto) or ""
+    if not os.path.isdir(ruta):
+        return None
+    destino = os.path.join(_salida_arche(), os.path.basename(ruta.rstrip("/\\\\")) + ".zip")
+    with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as z:
+        for raiz, _, archivos in os.walk(ruta):
+            for a in archivos:
+                z.write(os.path.join(raiz, a), os.path.relpath(os.path.join(raiz, a), ruta))
+    return destino
+
+def probar():
+    import tempfile
+    with tempfile.TemporaryDirectory() as t:
+        open(os.path.join(t, "a.txt"), "wb").write(b"hola")
+        assert ejecutar("hola") is None
+        assert ejecutar("comprime la carpeta " + t + " en un zip").endswith(".zip")
+        assert zipfile.ZipFile(ejecutar("comprime la carpeta " + t + " en un zip")).namelist() == ["a.txt"]
+"""
+
+
+@prueba
+def las_pistas_dicen_con_que_sustituir_lo_que_el_revisor_rechaza_y_la_ruta_no_ensucia_el_tema():
+    assert "zipfile" in depredador._pista("importa shutil") and "os.walk" in depredador._pista("importa shutil")
+    assert "ya existe" in depredador._pista("usa makedirs()") and "ya existe" in depredador._pista("usa mkdir()")
+    assert depredador._pista("usa rename()") and depredador._pista("algo raro") == ""
+    assert depredador._tema_de_orden(r"comprime la carpeta C:\Users\danif\Downloads\proyectos\Pruebas_Arche en un zip") \
+        == "comprime la carpeta en un zip"
+    assert "zipfile" in depredador._FORMATO and "shutil" in depredador._FORMATO
+
+
+@prueba
+def las_ayudas_encuentran_carpetas_sin_extension_con_espacios_y_tildes():
+    ns = _ayudas()
+    C, C1 = ns["_carpetas_de"], ns["_carpeta_de"]
+    orden = r"comprime la carpeta C:\Users\danif\Downloads\proyectos\Pruebas_Arche en un zip"
+    assert C(orden) == [r"C:\Users\danif\Downloads\proyectos\Pruebas_Arche"], C(orden)
+    assert C('comprime "C:\\Mis Fotos\\Año 1" por favor') == [r"C:\Mis Fotos\Año 1"]
+    assert C("hola") == [] and C1("hola") is None and C(r"abre C:\a\b.pdf") == []          # un archivo no es carpeta
+    d = tempfile.mkdtemp()
+    try:
+        con_espacios = os.path.join(d, "Mis Fotos Ñandú", "2026 viaje")
+        os.makedirs(con_espacios)
+        assert C1(f"comprime la carpeta {con_espacios} en un zip") == con_espacios      # la más larga que existe
+        assert C1(f"comprime {con_espacios}.") == con_espacios
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    assert depredador._problema_de_rutas("# NECESITA: archivos\nx = _carpeta_de(texto)\nimport re\nre.search(r'\\.pdf', x)") == ""
+
+
+@prueba
+def si_ninguna_presa_sirve_arche_la_escribe_sola_con_la_libreria_estandar_y_pide_permiso():
+    p = Parche()
+    try:
+        _estado_limpio()
+        informes, aplicados = _preparar_caza(p, {}, set())
+        p.poner(depredador, "buscar_presas", lambda tema, negra=(): [])
+        p.undo = None
+        p.poner(depredador, "digerir_sin_presa", depredador.__dict__["digerir_sin_presa"].__wrapped__
+                if hasattr(depredador.digerir_sin_presa, "__wrapped__") else _digerir_sin_presa_original)
+        p.poner(comun, "pensar", lambda prompt, **k: "```python\n" + HABILIDAD_ZIP + "\n```")
+        ok, que = depredador.cazar(r"comprime la carpeta C:\Users\danif\Pruebas_Arche en un zip",
+                                   avisar=lambda t: None, por_orden=True)
+        assert ok and "esperando tu permiso" in que, (ok, que)
+        presa = depredador._estado()["presas"][-1]
+        assert presa["estado"] == "pendiente_permiso" and "sin presa" in presa["repo"]
+        assert sorted(presa["permisos"]) == ["archivos", "escribir"] and "Escrita por el Depredador" in presa["codigo"]
+        assert "C:" not in presa["tema"] and presa["tema"] == "comprime la carpeta en un zip", presa["tema"]
+        assert any("escribí yo" in i or "la escribí yo" in i for i in informes), informes
+    finally:
+        p.quitar()
+        _estado_limpio()
+
+
+
+@prueba
+def el_makedirs_que_el_modelo_repite_se_quita_solo_y_la_habilidad_pasa_la_revision():
+    con = HABILIDAD_ZIP.replace('    with zipfile.ZipFile(destino, "w"',
+                                '    os.makedirs(os.path.dirname(destino), exist_ok=True)\n    with zipfile.ZipFile(destino, "w"')
+    assert "makedirs" in con
+    limpio = depredador._sin_crear_carpetas(con)
+    assert "makedirs" not in limpio and "la carpeta de salida ya existe" in limpio
+    compile(limpio, "x", "exec")
+    from core.nucleo import analista, cuarentena
+    assert not cuarentena.revisar_habilidad(con, ("archivos", "escribir"))[0]
+    assert cuarentena.revisar_habilidad(limpio, ("archivos", "escribir"))[0]
+    # en probar() no se toca: ahí el modelo arma sus propios archivos de prueba
+    en_probar = HABILIDAD_ZIP.replace('        open(os.path.join(t, "a.txt")', '        os.makedirs(os.path.join(t, "x"))\n        open(os.path.join(t, "a.txt")')
+    assert "makedirs" in depredador._sin_crear_carpetas(en_probar)
+    assert depredador._sin_crear_carpetas("def ejecutar(:") == "def ejecutar(:"          # sintaxis rota: no se toca
+
+
+
+@prueba
+def el_plan_b_termina_aunque_el_modelo_siga_poniendo_makedirs_en_cada_intento():
+    p = Parche()
+    try:
+        _estado_limpio()
+        informes, aplicados = _preparar_caza(p, {}, set())
+        p.poner(depredador, "buscar_presas", lambda tema, negra=(): [])
+        p.poner(depredador, "digerir_sin_presa", _digerir_sin_presa_original)
+        terca = HABILIDAD_ZIP.replace('    with zipfile.ZipFile(destino, "w"',
+                                      '    os.makedirs(os.path.dirname(destino), exist_ok=True)\n    with zipfile.ZipFile(destino, "w"')
+        p.poner(comun, "pensar", lambda prompt, **k: "```python\n" + terca + "\n```")      # nunca obedece
+        ok, que = depredador.cazar("comprime la carpeta en un zip", avisar=lambda t: None, por_orden=True)
+        assert ok and "esperando tu permiso" in que, (ok, que)
+        assert "makedirs" not in depredador._estado()["presas"][-1]["codigo"]
+    finally:
+        p.quitar()
+        _estado_limpio()
 
 
 

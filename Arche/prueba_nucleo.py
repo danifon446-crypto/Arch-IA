@@ -446,6 +446,7 @@ def _parches_caza(p, repos_zip, codigo_habilidad):
     from core import web
     p.poner(web, "hay_internet", lambda forzar=False: True)
     p.poner(depredador.time, "sleep", lambda s: None)
+    p.poner(depredador, "digerir_sin_presa", lambda tema: (None, "sin plan B en esta prueba"))
     informes = []
     p.poner(comun, "informe", lambda t, **k: informes.append(t))
 
