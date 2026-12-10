@@ -531,7 +531,8 @@ _FORMATO = (
     "entender qué te piden). Lo que imprimas con print() se descarta: la respuesta es lo que devuelve ejecutar().\n"
     "Si la orden NO es para esta habilidad (la ruta es de otro tipo de archivo que los tuyos, o piden otra cosa), \n"
     "devuelve None sin explicar nada: _ruta_ajena(texto, ('.pdf', '.docx')) dice si la ruta es de otro tipo. Así Arché \n"
-    "prueba otra habilidad o sale a cazar la que falta, en vez de contestar «no encontré el archivo».\n"
+    "prueba otra habilidad o sale a cazar la que falta, en vez de contestar «no encontré el archivo». Haz lo mismo si \n"
+    "no puedes saber qué te piden (p. ej. no dicen a qué formato convertir): devuelve None, no un mensaje de error.\n"
     "Puedes usar librerías de terceros SI de verdad las necesitas y son conocidas (por ejemplo pypdf, python-docx "
     "(import docx), reportlab, pymupdf (import fitz), pdf2docx, img2pdf, pillow, openpyxl); Arché las investiga e "
     "instala. Si basta la librería estándar, no pidas ninguna."
@@ -787,6 +788,28 @@ def con_guardia(codigo):
     return codigo
 
 
+def _problema_de_escapes(codigo):
+    """'' si el código compila sin avisos; si no, cómo corregirlo (un «\\s» en un texto sin r delante da
+    «SyntaxWarning: invalid escape sequence» cada vez que se carga la habilidad)."""
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            compile(codigo, "habilidad", "exec")
+        except SyntaxError:
+            return ""                                          # eso ya lo dice el análisis
+        except Exception:
+            pass
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        try:
+            compile(codigo, "habilidad", "exec")               # con los avisos convertidos en error
+        except (SyntaxError, SyntaxWarning, DeprecationWarning) as e:
+            return (f"tiene un aviso al compilar ({str(e)[:80]}): escribe las expresiones regulares y las rutas de "
+                    "Windows como texto crudo, r'...', o duplica la barra invertida")
+    return ""
+
+
 def _problema_de_rutas(codigo):
     """'' si la habilidad que maneja archivos saca las rutas con las ayudas de Arché; si no, cómo corregirla."""
     if "archivos" not in _permisos_de(codigo):
@@ -1009,7 +1032,7 @@ def _problema_de(codigo, analista, cuarentena, tema=None, instalar=False):
     ok, por_que, _ = analista.analizar_habilidad(codigo)
     if not ok:
         return por_que
-    por_que = _problema_de_rutas(codigo)
+    por_que = _problema_de_escapes(codigo) or _problema_de_rutas(codigo)
     if por_que:
         return por_que
     if tema:

@@ -82,7 +82,7 @@ def ejecutar(texto: str) -> str:
         out = salida_dir / f"{stem}.pdf"
         _docx_a_pdf(ruta, str(out))
         return f"Archivo convertido a PDF: {out}"
-    return "No se pudo determinar la dirección de conversión. Usa 'pdf a word' o 'word a pdf'."
+    return None                  # piden otra cosa (p. ej. «pdf a txt»): no es para mí, que pruebe otra habilidad
 
 def probar() -> None:
     # carpeta temporal para todo

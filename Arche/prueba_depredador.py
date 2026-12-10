@@ -968,6 +968,47 @@ def una_orden_de_otro_tipo_de_archivo_no_es_de_la_habilidad_y_se_sale_a_cazar():
 
 
 
+@prueba
+def la_orden_va_primero_a_la_habilidad_que_mas_palabras_comparte_y_las_demas_ceden():
+    from core import evolucion as evo
+    d = tempfile.mkdtemp()
+    p = Parche()
+    try:
+        for nombre, palabras in (("a_pdf_word", '["pdf", "word", "docx", "convertir"]'),
+                                 ("b_pdf_txt", '["pdf", "txt", "texto", "extrae"]'),
+                                 ("c_otra", '["jardin"]')):
+            with open(os.path.join(d, nombre + ".py"), "w", encoding="utf-8") as f:
+                f.write(f"PALABRAS = {palabras}\n")
+        p.poner(evo, "CARPETA_HABILIDADES", d)
+        hab = {"a_pdf_word": {}, "b_pdf_txt": {}, "c_otra": {}, "d_borrada": {}}
+        orden = [n for n, _ in evo._habilidades_candidatas(r"extrae el texto de C:\x\a.pdf a txt", hab)]
+        assert orden == ["b_pdf_txt", "a_pdf_word"], orden                    # la de «pdf a word» ya no se interpone
+        assert [n for n, _ in evo._habilidades_candidatas("convierte pdf a word", hab)] == ["a_pdf_word", "b_pdf_txt"]
+    finally:
+        p.quitar()
+        shutil.rmtree(d, ignore_errors=True)
+
+
+@prueba
+def una_habilidad_con_escapes_invalidos_se_corrige_y_la_de_pdf_word_cede_ante_pdf_a_txt():
+    assert "texto crudo" in depredador._problema_de_escapes('import re\nX = re.compile("\\s+")\n')
+    assert depredador._problema_de_escapes('import re\nX = re.compile(r"\\s+")\n') == ""
+    try:
+        from core.habilidades_auto import presa_convertir_archivos_pdf_a_word_y_word_a_p as h
+    except ImportError:
+        return                                      # sin las librerías de conversión en este equipo
+    d = tempfile.mkdtemp()
+    try:
+        pdf = os.path.join(d, "Informe Pérez.pdf")
+        open(pdf, "wb").write(b"%PDF-1.4")
+        assert h.ejecutar(f"extrae el texto de {pdf} a txt") is None             # antes: «no se pudo determinar...»
+        assert h.ejecutar(r"convierte imagen a pdf C:\Users\Ana\foto.png") is None
+        assert h.ejecutar("hola") == "No se encontró ningún archivo válido en el mensaje."
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+
 def main():
     bien = 0
     for fn in PRUEBAS:

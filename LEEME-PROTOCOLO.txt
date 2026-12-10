@@ -1,0 +1,44 @@
+PROTOCOLO v4 - tu prompt "ARCHÉ v4" convertido en código que de verdad se cumple
+
+1. Descomprime el zip ENCIMA de tu carpeta Arch-IA (acepta reemplazar). Agrega (todo NUEVO, no reemplaza nada tuyo):
+   Arche/core/protocolo/            el paquete completo (15 archivos .py + tu prompt v4 + una versión compacta)
+   Arche/prueba_protocolo.py        54 pruebas
+   Arche/aplicar_parche_protocolo.py  engancha el protocolo (cambia solo 3 archivos y guarda copia "_antes_protocolo")
+2. Con Arché CERRADO, desde la carpeta Arche:
+       python aplicar_parche_protocolo.py
+       python prueba_protocolo.py            (debe decir 54/54)
+       python prueba_nucleo.py ; python prueba_depredador.py ; python prueba_escudo.py     (siguen igual)
+       python seguridad.py sellar
+   Abre Arché y di:  ayuda del protocolo
+
+QUÉ HACE (y de dónde sale cada cosa)
+- Objetivos: «objetivo: investiga cómo funciona un multímetro». Los divide, los hace con herramientas reales, VERIFICA
+  cada paso y guarda el progreso (si cierras Arché, queda para «reanuda objetivo N»).
+- Si le falta una capacidad (sección 8): primero usa lo que ya tiene (habilidades, resolvedor), luego el DEPREDADOR
+  caza el código, y si no, la programa en el LABORATORIO, la prueba aislada, la corrige con el error real y te la
+  PROPONE. Nada pasa al sistema sin tu «aprueba propuesta N». Para pedirlo directo: «adquiere la habilidad de
+  convertir archivos a pdf» o «necesito que puedas leer archivos pdf» (con esa orden directa el Depredador SÍ puede
+  investigar e instalar librerías verificadas de PyPI, como ya hacía con «caza <tema>»).
+- Permisos 0 a 5 (sección 3): nivel 4 te pregunta («autoriza N» / «rechaza N»); nivel 5 lo rechaza siempre.
+- Anti-inyección (sección 4): todo lo que viene de internet, archivos o su propia memoria va entre marcas como DATO;
+  las órdenes escondidas se tachan y te avisa.
+- Laboratorio (sección 9): 5 zonas, entorno virtual por experimento, se puede borrar y reconstruir sin tocar a Arché.
+- Memoria evolutiva (sección 10), límites (7), autoevaluación (11), iniciativa (12, APAGADA por defecto), recuperación (16).
+
+HONESTO SOBRE LOS LÍMITES
+- El laboratorio NO es una máquina virtual: es un proceso aislado con guardia de auditoría (solo escribe en su carpeta,
+  sin red salvo permiso, sin lanzar programas). Es defensa en capas, no una frontera perfecta. Para código dudoso:
+  «laboratorio con docker» (necesita Docker instalado; si no está, se niega a correr en vez de bajar el aislamiento).
+  Esa parte de Docker NO se pudo probar aquí (sin Docker en mi entorno): solo se probó que arma bien el comando.
+- Tu prompt v4 se usa SOLO en el protocolo, no en la charla normal de la nube (cerebro.py): allí la regla es que la
+  nube solo conversa y no finge acciones. Con Ollama se usa una versión compacta (un modelo chico no aguanta 3 mil palabras).
+- Lo que Arché NO tiene como herramienta real (publicar, comprar, mover dispositivos, instalar software, modificar
+  su núcleo desde un objetivo) lo dice y anota la carencia; no lo finge. Eso lo siguen haciendo sus módulos de siempre
+  (p. ej. Perro_robotico) y su sistema de propuestas de cambios.
+- Sección 15 (arquitectura distribuida en varios equipos): NO está construida. Es un objetivo de evolución; tienes el
+  inventario de recursos y «modelo_sugerido()», pero nada de delegar entre equipos todavía.
+- Nivel 5: no existe ninguna herramienta destructiva, así que aunque confirmaras no habría con qué ejecutarla.
+
+ARCHIVOS DE SEGURIDAD: el parche añade permisos.py, no_confiable.py, laboratorio.py, limites.py y capacidades.py al
+núcleo protegido (Arché no puede cambiarlos sola). Los editas tú a mano y vuelves a sellar.
+Comandos: ayuda del protocolo | inventario | estado del protocolo

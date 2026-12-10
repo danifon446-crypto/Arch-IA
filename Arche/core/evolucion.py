@@ -1276,34 +1276,48 @@ def fabricar_habilidades():
     return hechos
 
 
-def usar_habilidad(texto):
-    """Si alguna habilidad fabricada sirve para la frase, la usa (aislada). Devuelve texto o None."""
-    hab = _cargar(ARCH_HABILIDADES, {})
+def _habilidades_candidatas(texto, hab):
+    """[(nombre, info)] de las habilidades que comparten palabras con la orden, las que más palabras comparten primero
+    (a igualdad, en el orden en que se aprendieron). Antes se probaba la primera que compartiera UNA palabra, y una
+    habilidad de «pdf a word» se interponía ante «extrae el texto del pdf»."""
     palabras = _palabras(texto)
-    for nombre, info in hab.items():
+    puntuadas = []
+    for orden, (nombre, info) in enumerate(hab.items()):
         ruta = os.path.join(CARPETA_HABILIDADES, nombre + ".py")
         if not os.path.exists(ruta):
             continue
         try:
-            arbol = ast.parse(open(ruta, encoding="utf-8").read())
+            with open(ruta, encoding="utf-8") as f:
+                arbol = ast.parse(f.read())
             claves = next((ast.literal_eval(n.value) for n in arbol.body if isinstance(n, ast.Assign)
                            and any(getattr(t, "id", "") == "PALABRAS" for t in n.targets)), [])
         except Exception:
             continue
-        if palabras & {_norm(c) for c in claves}:
-            # Lo que impriman la habilidad o sus librerías (avisos de fitz, etc.) va a stderr y NO es la respuesta;
-            # la respuesta viaja entre marcas y en JSON ASCII, así ninguna codificación de la consola la rompe.
-            codigo = (f"import sys, json; sys.path.insert(0, '.')\n"
-                      "_real, sys.stdout = sys.stdout, sys.stderr\n"
-                      f"from core.habilidades_auto import {nombre} as h\n"
-                      f"_r = h.ejecutar(json.loads({json.dumps(json.dumps(texto))}))\n"
-                      f"_real.write({_MARCA_RESPUESTA!r} + json.dumps('' if _r is None else str(_r)) + {_MARCA_RESPUESTA!r})\n")
-            ok, salida, _errores = _correr_aislado_sep(codigo, cwd=BASE, tiempo=15)
-            respuesta = _respuesta_de(salida) if ok else ""
-            if respuesta.strip():
-                info["usos"] = info.get("usos", 0) + 1
-                _guardar(ARCH_HABILIDADES, hab)
-                return respuesta.strip()
+        comunes = len(palabras & {_norm(c) for c in claves})
+        if comunes:
+            puntuadas.append((-comunes, orden, nombre, info))
+    puntuadas.sort(key=lambda x: x[:2])
+    return [(nombre, info) for _, _, nombre, info in puntuadas]
+
+
+def usar_habilidad(texto):
+    """Si alguna habilidad fabricada sirve para la frase, la usa (aislada). Devuelve texto o None.
+    Una habilidad que devuelve None dice «esta orden no es para mí»: se prueba la siguiente."""
+    hab = _cargar(ARCH_HABILIDADES, {})
+    for nombre, info in _habilidades_candidatas(texto, hab):
+        # Lo que impriman la habilidad o sus librerías (avisos de fitz, etc.) va a stderr y NO es la respuesta;
+        # la respuesta viaja entre marcas y en JSON ASCII, así ninguna codificación de la consola la rompe.
+        codigo = (f"import sys, json; sys.path.insert(0, '.')\n"
+                  "_real, sys.stdout = sys.stdout, sys.stderr\n"
+                  f"from core.habilidades_auto import {nombre} as h\n"
+                  f"_r = h.ejecutar(json.loads({json.dumps(json.dumps(texto))}))\n"
+                  f"_real.write({_MARCA_RESPUESTA!r} + json.dumps('' if _r is None else str(_r)) + {_MARCA_RESPUESTA!r})\n")
+        ok, salida, _errores = _correr_aislado_sep(codigo, cwd=BASE, tiempo=15)
+        respuesta = _respuesta_de(salida) if ok else ""
+        if respuesta.strip():
+            info["usos"] = info.get("usos", 0) + 1
+            _guardar(ARCH_HABILIDADES, hab)
+            return respuesta.strip()
     return None
 
 
