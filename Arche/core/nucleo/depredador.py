@@ -384,6 +384,36 @@ def _error_de_busqueda(fuente, err):
     return f"{nombre} contestó algo que no entendí"
 
 
+def _consulta_corta(consulta):
+    """Versión corta de una búsqueda: sin las palabras genéricas («convert images pdf» -> «images pdf»). Quedarse
+    con las dos primeras palabras dejaba justo la genérica y perdía lo importante («convert images»)."""
+    palabras = consulta.split()
+    if len(palabras) <= 2:
+        return consulta
+    utiles = [p for p in palabras if p.lower() not in _GENERICAS]
+    if 2 <= len(utiles) < len(palabras):
+        return " ".join(utiles[:3])
+    return " ".join(palabras[:2])
+
+
+def _en_singular(consulta):
+    """«images pdf» -> «image pdf» (solo palabras largas que terminan en una sola «s»)."""
+    return " ".join(p[:-1] if len(p) > 4 and p.endswith("s") and not p.endswith("ss") else p for p in consulta.split())
+
+
+def _afinidad_nombre(repo, tema):
+    """Cuántos conceptos de lo pedido aparecen en el NOMBRE del repo (image2pdf: «image» y «pdf»): un repo que se
+    llama como lo que buscas casi siempre hace justo eso."""
+    nombre = comun.norm(str(repo.get("full_name", "")).split("/")[-1])
+    return sum(1 for _, raices in conceptos_del_tema(tema) if any(r in nombre for r in raices))
+
+
+def _afinidad(repo, tema):
+    """Cuántos conceptos de lo pedido aparecen en el nombre, la descripción o los temas del repo."""
+    raices = _raices_de(_texto_repo(repo))
+    return sum(1 for _, r in conceptos_del_tema(tema) if r & raices)
+
+
 def buscar_presas(tema, lista_negra=()):
     """Busca en todas las plataformas activas. Si una falla, sigue con las otras. Las presas buenas se
     mezclan una por plataforma, para que ninguna se coma todos los lugares."""
@@ -393,15 +423,18 @@ def buscar_presas(tema, lista_negra=()):
     _ultima_busqueda.update(error="", consultas=busquedas_para(tema), fuentes=activas)
     consultas = []
     for c in _ultima_busqueda["consultas"]:
-        palabras = c.split()
         consultas.append(c)
-        if len(palabras) > 2:
-            consultas.append(" ".join(palabras[:2]))          # si la búsqueda larga no trae nada, una más corta
+        corta = _consulta_corta(c)
+        if corta != c:
+            consultas.append(corta)                            # si la búsqueda larga no trae nada, una más corta
+        sing = _en_singular(corta)
+        if sing != corta:
+            consultas.append(sing)                             # GitHub busca palabras exactas: «image pdf» ≠ «images pdf»
     for consulta in dict.fromkeys(consultas):
-        if sum(len(v) for v in por_fuente.values()) >= 6:
+        if sum(len(v) for v in por_fuente.values()) >= 8:
             break
         for f in activas:
-            if f in errores or len(por_fuente[f]) >= 3:
+            if f in errores or len(por_fuente[f]) >= 5:
                 continue
             try:
                 repos = fuentes.buscar(f, consulta, lambda *a, **k: _get(*a, **k))
@@ -417,6 +450,8 @@ def buscar_presas(tema, lista_negra=()):
                 if ok and trata_del_tema(repo, consulta) and encaja_con_tema(repo, tema):
                     por_fuente[f].append(repo)
             time.sleep(fuentes.pausa(f))
+    for lista in por_fuente.values():                           # primero lo que más habla de lo pedido
+        lista.sort(key=lambda r: (-_afinidad(r, tema), -_afinidad_nombre(r, tema)))   # estable: luego manda la plataforma
     _ultima_busqueda["error"] = " · ".join(errores.values())
     mezcladas, listas = [], [list(v) for v in por_fuente.values()]
     while any(listas):
@@ -488,6 +523,15 @@ _FORMATO = (
     "definas ni la importes; la carpeta también existe, no uses makedirs ni mkdir). Nunca sobrescribas el archivo "
     "original: guarda con otro nombre o extensión, y devuelve en la respuesta la ruta completa del archivo creado. "
     "En probar() crea las entradas y salidas de prueba con el módulo tempfile (no escribas en _salida_arche()).\n"
+    "Si la frase trae la RUTA de un archivo (en Windows: C:\\Users\\Nombre Apellido\\Mi archivo.pdf, casi siempre SIN comillas, \n"
+    "con tildes y espacios), sácala SIEMPRE con las ayudas que Arché ya trae (no las definas ni las importes): \n"
+    "_ruta_de(texto, ('.pdf', '.docx')) devuelve UNA ruta (o None) y _rutas_de(texto) devuelve todas, en orden; \n"
+    "ya respetan las mayúsculas, las tildes, los espacios y la puntuación final. NO busques la ruta con tu propia \n"
+    "expresión regular, NO exijas comillas y NO pases la frase a minúsculas antes de sacarla (minúsculas solo para \n"
+    "entender qué te piden). Lo que imprimas con print() se descarta: la respuesta es lo que devuelve ejecutar().\n"
+    "Si la orden NO es para esta habilidad (la ruta es de otro tipo de archivo que los tuyos, o piden otra cosa), \n"
+    "devuelve None sin explicar nada: _ruta_ajena(texto, ('.pdf', '.docx')) dice si la ruta es de otro tipo. Así Arché \n"
+    "prueba otra habilidad o sale a cazar la que falta, en vez de contestar «no encontré el archivo».\n"
     "Puedes usar librerías de terceros SI de verdad las necesitas y son conocidas (por ejemplo pypdf, python-docx "
     "(import docx), reportlab, pymupdf (import fitz), pdf2docx, img2pdf, pillow, openpyxl); Arché las investiga e "
     "instala. Si basta la librería estándar, no pidas ninguna."
@@ -521,6 +565,10 @@ def _arche_guardia():
     else:
         carpeta = os.path.join(tempfile.gettempdir(), "arche_convertidos_prueba")
     carpeta = os.path.realpath(carpeta)
+    try:
+        os.makedirs(carpeta, exist_ok=True)      # la habilidad no puede crearla (la guardia no la deja): se crea aquí, una vez
+    except OSError:
+        pass
     raices = [carpeta, os.path.realpath(tempfile.gettempdir())]
     estado = threading.local()
 
@@ -593,11 +641,164 @@ def _salida_arche():
 '''
 
 
+_MARCA_AYUDAS = "# ---- ayudas de Arché"
+_AYUDAS = r'''
+
+# ---- ayudas de Arché (las agrega el Depredador; no las borres) ----
+def _arche_ayudas():
+    import contextlib, io, os, re, sys, urllib.parse
+
+    for flujo in (sys.stdout, sys.stderr):      # la consola por tubería de Windows usa cp1252: sin esto las tildes salen rotas
+        try:
+            flujo.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+    comillas = {ord(c): '"' for c in "\u201c\u201d\u00ab\u00bb\u201e\u201f"}
+    comillas.update({ord(c): "'" for c in "\u2018\u2019\u201a\u201b"})
+    ext = r"\.[A-Za-z0-9]{1,5}"
+    fin = r"(?=\.?(?:$|[\s,;:!?)\]}\"']))"
+    raiz = r"(?:[A-Za-z]:[\\/]|\\\\[^\s\\/]+[\\/]|~[\\/]|%\w+%[\\/]|\.{1,2}[\\/])"
+    antes = r"(?:(?<=[\s\"'(\[])|^)"
+
+    def _expandir(c):
+        c = re.sub(r"%(\w+)%", lambda m: os.environ.get(m.group(1), m.group(0)), c.strip().strip("\"'"))
+        return os.path.expandvars(os.path.expanduser(c))
+
+    def _donde_esta(c):
+        if re.search(r"[\\/]", c):
+            return c if os.path.isfile(c) else None
+        casa = os.path.expanduser("~")
+        for carpeta in ("", "Desktop", "Escritorio", "Documents", "Documentos", "Downloads", "Descargas"):
+            p = os.path.join(casa, carpeta, c) if carpeta else os.path.abspath(c)
+            if os.path.isfile(p):
+                return p
+        return None
+
+    def _elegir(alts, exts):
+        alts = [_expandir(a) for a in alts]
+        if exts:
+            alts = [a for a in alts if a.lower().endswith(exts)]
+        for a in reversed(alts):                 # varias terminaciones posibles: la más larga que exista
+            if os.path.isfile(a):
+                return a
+        buenas = [a for a in alts if re.search(r"\.[A-Za-z]{2,5}$", a)]
+        return (buenas or alts or [None])[0]
+
+    def _rutas_de(texto, extensiones=None):
+        """Rutas de archivo de la frase (Windows o Linux), con o sin comillas, con tildes y espacios; respeta mayúsculas."""
+        exts = tuple(e.lower() if e.startswith(".") else "." + e.lower() for e in (extensiones or ()))
+        t = str(texto).translate(comillas)
+        era_url = "file:" in t.lower()
+        t = re.sub(r"(?i)file:///(?=[A-Za-z]:)", "", t)
+        t = re.sub(r"(?i)file://", "", t)
+        if era_url:
+            t = urllib.parse.unquote(t)
+        grupos, tapado = [], list(t)
+        for m in re.finditer(r'"([^"\n]+)"|\'([^\'\n]+)\'', t):
+            c = (m.group(1) or m.group(2)).strip()
+            if re.search(r"[\\/]|^[A-Za-z]:|" + ext + "$", c):
+                grupos.append((m.start(), [c]))
+                tapado[m.start():m.end()] = " " * (m.end() - m.start())
+        t2 = "".join(tapado)
+        sin_otra = r"(?:(?!\s+(?:" + raiz + r"|/(?=\S)))[^\"'<>|?*\n])*"       # sin tragarse la ruta siguiente
+        for m in re.finditer(antes + "(" + raiz + sin_otra + ")", t2):
+            resto = m.group(1)
+            alts = [resto[:f.end()] for f in re.finditer(ext + fin, resto)]
+            if alts:
+                grupos.append((m.start(1), alts))
+                tapado[m.start(1):m.end(1)] = " " * (m.end(1) - m.start(1))
+        for m in re.finditer(antes + r"(/(?=\S)" + sin_otra + ")", "".join(tapado)):
+            resto = m.group(1)
+            alts = [resto[:f.end()] for f in re.finditer(ext + fin, resto)]
+            if alts:
+                grupos.append((m.start(1), alts))
+                tapado[m.start(1):m.end(1)] = " " * (m.end(1) - m.start(1))
+        for m in re.finditer(antes + r"([^\s\"'<>|?*\\/:]+" + ext + ")" + fin, "".join(tapado)):
+            grupos.append((m.start(1), [m.group(1)]))
+        salida, vistos = [], set()
+        for _pos, alts in sorted(grupos, key=lambda g: g[0]):
+            r = _elegir(alts, exts)
+            if not r:
+                continue
+            if not re.search(r"[\\/]", r):       # un nombre suelto solo vale si el archivo existe (o si piden esa extensión)
+                hallado = _donde_esta(r)
+                if hallado:
+                    r = hallado
+                elif not exts:
+                    continue
+            clave = os.path.normcase(r)
+            if clave not in vistos:
+                vistos.add(clave)
+                salida.append(r)
+        return salida
+
+    def _ruta_de(texto, extensiones=None):
+        """UNA ruta de la frase: la primera que exista; si ninguna existe, la primera. None si no hay."""
+        rutas = _rutas_de(texto, extensiones)
+        return next((r for r in rutas if os.path.isfile(r)), rutas[0] if rutas else None)
+
+    def _ruta_ajena(texto, extensiones):
+        """True si la frase trae una ruta de archivo pero de OTRO tipo que los que maneja esta habilidad
+        (ella solo hace .pdf y le piden un .png): la orden no es para ella."""
+        return bool(_rutas_de(texto)) and not _rutas_de(texto, extensiones)
+
+    def _texto_limpio(t):
+        """Arregla el texto con tildes rotas (UTF-8 leído como cp1252: «convertÃ­»)."""
+        t = str(t)
+        if any(x in t for x in ("\u00c3", "\u00c2", "\u00e2\u20ac")):
+            for codec in ("cp1252", "latin-1"):
+                try:
+                    arreglado = t.encode(codec).decode("utf-8")
+                except (UnicodeEncodeError, UnicodeDecodeError):
+                    continue
+                if arreglado != t and "\ufffd" not in arreglado:
+                    return arreglado
+        return t
+
+    def envolver(f):
+        def envuelta(*a, **k):
+            ruido = io.StringIO()                # avisos de las librerías: no son la respuesta
+            with contextlib.redirect_stdout(ruido), contextlib.redirect_stderr(ruido):
+                r = f(*a, **k)
+            return _texto_limpio(r) if isinstance(r, str) else r
+        envuelta.__name__ = f.__name__
+        envuelta.__doc__ = f.__doc__
+        return envuelta
+
+    return _rutas_de, _ruta_de, _ruta_ajena, _texto_limpio, envolver
+
+
+_rutas_de, _ruta_de, _ruta_ajena, _texto_limpio, _envolver_ayudas = _arche_ayudas()
+ejecutar = _envolver_ayudas(ejecutar)
+'''
+
+
 def con_guardia(codigo):
-    """Agrega la guardia de escritura a una habilidad que declara «escribir» (una sola vez)."""
-    if "escribir" not in _permisos_de(codigo) or _MARCA_GUARDIA in codigo:
+    """Agrega a una habilidad que maneja archivos las ayudas de rutas y salida (una sola vez) y, si además
+    declara «escribir», la guardia de escritura (también una sola vez)."""
+    permisos = _permisos_de(codigo)
+    if "archivos" not in permisos:
         return codigo
-    return codigo.rstrip("\n") + "\n" + _GUARDIA
+    if _MARCA_AYUDAS not in codigo:
+        codigo = codigo.rstrip("\n") + "\n" + _AYUDAS
+    if "escribir" in permisos and _MARCA_GUARDIA not in codigo:
+        codigo = codigo.rstrip("\n") + "\n" + _GUARDIA
+    return codigo
+
+
+def _problema_de_rutas(codigo):
+    """'' si la habilidad que maneja archivos saca las rutas con las ayudas de Arché; si no, cómo corregirla."""
+    if "archivos" not in _permisos_de(codigo):
+        return ""
+    if re.search(r"\b_rutas?_de\s*\(", codigo):
+        return ""
+    if any(re.search(r"\bre\.(?:search|findall|finditer|match|fullmatch)\s*\(.*\\\.\(?[A-Za-z]", linea)
+           for linea in codigo.splitlines()):          # una expresión regular que busca «.pdf», «.(docx|doc)»…
+        return ("saca la ruta con su propia expresión regular (eso falla con rutas de Windows sin comillas, con tildes o "
+                "con espacios). Usa _ruta_de(texto, ('.pdf', '.docx')) o _rutas_de(texto), que ya existen (no las "
+                "definas ni las importes), y no pases la frase a minúsculas antes de sacar la ruta")
+    return ""
 
 
 def _carpeta_prueba():
@@ -699,7 +900,8 @@ def _instalar_paquete(paquete):
     try:
         r = subprocess.run([sys.executable, "-m", "pip", "install", "--only-binary", ":all:",
                             "--disable-pip-version-check", "--no-input", paquete],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=420)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=420,
+                           env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
     except (OSError, subprocess.TimeoutExpired) as err:
         return False, str(err)[:200]
     if r.returncode != 0:
@@ -806,6 +1008,9 @@ def _problema_de(codigo, analista, cuarentena, tema=None, instalar=False):
         return por_que
     ok, por_que, _ = analista.analizar_habilidad(codigo)
     if not ok:
+        return por_que
+    por_que = _problema_de_rutas(codigo)
+    if por_que:
         return por_que
     if tema:
         ok, faltan = codigo_encaja_con_tema(codigo, tema)
@@ -1083,6 +1288,40 @@ def revisar():
         return
     comun.en_hilo(lambda: cazar(item["tema"], item_id=item.get("id"), avisar=lambda t: None),
                   nombre="arche-depredador")
+
+
+def _tema_de_orden(comando):
+    """«convierte imagen a pdf C:\\Users\\Ana\\foto.png» -> «convierte imagen a pdf» (la orden sin la ruta)."""
+    t = re.sub(r"[\"'\u201c\u201d\u00ab\u00bb]", " ", comando or "")
+    t = re.sub(r"(?:[A-Za-z]:[\\/]|\\\\[^\s\\/]+[\\/]|~[\\/])[^\"'<>|?*\n]*?\.[A-Za-z0-9]{1,5}(?=$|[\s,;:!?)\]])", " ", t)
+    return re.sub(r"\s+", " ", t).strip(" .,:;")
+
+
+def cazar_para_orden(comando):
+    """Una orden con archivo que NINGUNA habilidad supo hacer: la anota como tarea pendiente y sale a cazar la habilidad
+    que falta (en segundo plano). Devuelve lo que hay que decirle a la persona, o None si no corresponde cazar
+    (Depredador apagado, ya lo intentó demasiadas veces, o la orden no dice qué quiere)."""
+    e = _estado()
+    if not e["activo"]:
+        return None
+    tema = _tema_de_orden(comando)
+    if len(tema.split()) < 2:
+        return None
+    if int(e["intentos"].get(comun.norm(tema), 0)) >= INTENTOS_POR_TEMA:
+        return None
+    from core import evolucion as evo
+    evo.anotar_no_se(tema, "tarea")
+    if _lock_caza.locked():
+        return f"Todavía no sé «{tema}» y ya estoy cazando otra cosa. Lo dejo anotado y lo intento después."
+
+    def _ir():
+        ok, por_que = cazar(tema, avisar=lambda t: comun.msg(t, voz=False))
+        if not ok:
+            comun.msg(f"Depredador: todavía no pude aprender «{tema}» ({por_que}). Si quieres que pruebe instalando lo "
+                      f"que falte, dime «caza {tema}».", voz=False)
+    comun.en_hilo(_ir, nombre="arche-depredador-orden")
+    return (f"Todavía no sé «{tema}». Lo anoto y salgo a buscar cómo aprenderlo; todo pasa por cuarentena y te aviso. "
+            "Cuando la tenga, vuelve a pedírmelo.")
 
 
 # ------------------------------------------------------------------

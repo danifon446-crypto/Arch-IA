@@ -1209,18 +1209,26 @@ def _codigo_seguro(texto):
     return True, "ok"
 
 
-def _correr_aislado(codigo, cwd=None, tiempo=30):
-    """Corre codigo en otro proceso aislado (-I) con limite de tiempo."""
+def _correr_aislado_sep(codigo, cwd=None, tiempo=30):
+    """Corre codigo en otro proceso aislado (-I) con limite de tiempo. Devuelve (ok, stdout, stderr) por separado.
+    -I hace que Python ignore PYTHONIOENCODING: sin «-X utf8», en Windows el hijo imprime en cp1252 y las tildes
+    llegan rotas a quien lee en UTF-8."""
     with tempfile.TemporaryDirectory(prefix="arche_prueba_") as tmp:
         ruta = os.path.join(tmp, "prueba.py")
         with open(ruta, "w", encoding="utf-8") as f:
             f.write(codigo)
         try:
-            r = subprocess.run([sys.executable, "-I", ruta], cwd=cwd or tmp, capture_output=True,
+            r = subprocess.run([sys.executable, "-X", "utf8", "-I", ruta], cwd=cwd or tmp, capture_output=True,
                                text=True, encoding="utf-8", errors="replace", timeout=tiempo)
-            return r.returncode == 0, (r.stdout or "") + (r.stderr or "")
+            return r.returncode == 0, (r.stdout or ""), (r.stderr or "")
         except subprocess.TimeoutExpired:
-            return False, "se tardó demasiado"
+            return False, "", "se tardó demasiado"
+
+
+def _correr_aislado(codigo, cwd=None, tiempo=30):
+    """Corre codigo en otro proceso aislado (-I) con limite de tiempo. (ok, salida y errores juntos)."""
+    ok, salida, errores = _correr_aislado_sep(codigo, cwd=cwd, tiempo=tiempo)
+    return ok, salida + errores
 
 
 def _slug(texto):
@@ -1283,15 +1291,34 @@ def usar_habilidad(texto):
         except Exception:
             continue
         if palabras & {_norm(c) for c in claves}:
+            # Lo que impriman la habilidad o sus librerías (avisos de fitz, etc.) va a stderr y NO es la respuesta;
+            # la respuesta viaja entre marcas y en JSON ASCII, así ninguna codificación de la consola la rompe.
             codigo = (f"import sys, json; sys.path.insert(0, '.')\n"
+                      "_real, sys.stdout = sys.stdout, sys.stderr\n"
                       f"from core.habilidades_auto import {nombre} as h\n"
-                      f"print(h.ejecutar(json.loads({json.dumps(json.dumps(texto))})))\n")
-            ok, salida = _correr_aislado(codigo, cwd=BASE, tiempo=15)
-            if ok and salida.strip():
+                      f"_r = h.ejecutar(json.loads({json.dumps(json.dumps(texto))}))\n"
+                      f"_real.write({_MARCA_RESPUESTA!r} + json.dumps('' if _r is None else str(_r)) + {_MARCA_RESPUESTA!r})\n")
+            ok, salida, _errores = _correr_aislado_sep(codigo, cwd=BASE, tiempo=15)
+            respuesta = _respuesta_de(salida) if ok else ""
+            if respuesta.strip():
                 info["usos"] = info.get("usos", 0) + 1
                 _guardar(ARCH_HABILIDADES, hab)
-                return salida.strip()
+                return respuesta.strip()
     return None
+
+
+_MARCA_RESPUESTA = "\x00ARCHE_RESPUESTA\x00"
+
+
+def _respuesta_de(salida):
+    """La respuesta de una habilidad dentro de lo que imprimió el proceso (''. si no la dio)."""
+    partes = (salida or "").split(_MARCA_RESPUESTA)
+    if len(partes) < 3:
+        return ""
+    try:
+        return str(json.loads(partes[-2]))
+    except ValueError:
+        return ""
 
 
 # ------------------------------------------------------------------

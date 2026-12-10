@@ -170,6 +170,14 @@ def _habilidad_para_archivo(comando):
     if respuesta:
         comun.msg(respuesta)
         return True
+    try:                                  # ninguna habilidad la sabe hacer: la anota y sale a cazar la que falta
+        from core.nucleo import depredador
+        aviso = depredador.cazar_para_orden(comando)
+    except Exception:
+        aviso = None
+    if aviso:
+        comun.msg(aviso)
+        return True
     return False
 
 

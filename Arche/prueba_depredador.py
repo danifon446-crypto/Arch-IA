@@ -678,8 +678,14 @@ def una_orden_con_ruta_de_archivo_va_primero_a_las_habilidades():
         # la calculadora entendía «convierte ... a word» como una operación: ahora la habilidad va primero
         assert nucleo.manejar("convierte C:\\Users\\danif\\Pruebas\\prueba.pdf a word") is True
         assert dichas == ["listo: C:\\x\\a_convertido.docx"] and len(vistas) == 1
-        # sin habilidad que encaje, la frase sigue su camino de siempre
+        # sin habilidad que encaje y sin nada que cazar, la frase sigue su camino de siempre
+        p.poner(depredador, "cazar_para_orden", lambda c: None)
         assert nucleo.manejar("convierte C:\\Users\\danif\\Pruebas\\foto.xyz a otra cosa") is False
+        # ninguna habilidad la sabe: Arché anota la tarea, sale a cazar la que falta y se lo dice a la persona
+        p.poner(depredador, "cazar_para_orden", lambda c: "Todavía no sé «convierte imagen a jpg». Salgo a buscar cómo aprenderlo.")
+        dichas.clear()
+        assert nucleo.manejar("convierte imagen a jpg C:\\Users\\danif\\Pruebas\\foto.png") is True
+        assert dichas and dichas[0].startswith("Todavía no sé")
         # sin ruta no se prueban habilidades aquí (eso lo hace Arché al final, como siempre)
         vistas.clear()
         assert nucleo.manejar("abre el bloc de notas") is False and not vistas
@@ -820,6 +826,146 @@ def comandos_de_plataformas_y_tokens():
         p.quitar()
         comun.fijar_config("gitlab_token", None)
         _estado_limpio()
+
+
+def _ayudas():
+    ns = {"ejecutar": lambda t: t}
+    exec(compile(depredador._AYUDAS, "ayudas", "exec"), ns)
+    return ns
+
+
+@prueba
+def las_ayudas_sacan_rutas_de_windows_sin_comillas_con_tildes_y_espacios():
+    ns = _ayudas()
+    R, R1 = ns["_rutas_de"], ns["_ruta_de"]
+    W = r"C:\Users\Dani Fon\Documentos\Informe Final.pdf"
+    assert R(f"convierte {W} a word") == [W]                              # mayúsculas, espacios, sin comillas
+    assert R('pasa "C:\\Users\\José Pérez\\a.pdf"') == [r"C:\Users\José Pérez\a.pdf"]
+    assert R("pasa “C:\\Ñandú\\a.pdf” a word") == [r"C:\Ñandú\a.pdf"]     # comillas curvas
+    assert R(r"pasa C:\a\b.pdf, por favor") == [r"C:\a\b.pdf"] and R(r"pasa C:\a\b.pdf.") == [r"C:\a\b.pdf"]
+    assert R(r"une C:\a.pdf y D:\Mi Carpeta\b.pdf") == [r"C:\a.pdf", r"D:\Mi Carpeta\b.pdf"]
+    assert R(r"abre \\srv\comp\x.docx") == [r"\\srv\comp\x.docx"]
+    assert R("mira www.google.com y v1.2") == [] and R("por favor conviérteme") == [] and R1("hola") is None
+    assert R(r"pasa C:\a\b.pdf y C:\a\c.docx", (".docx",)) == [r"C:\a\c.docx"]
+    d = tempfile.mkdtemp()
+    try:
+        carpeta = os.path.join(d, "José Pérez", "Docs v1.2 final")
+        os.makedirs(carpeta)
+        real = os.path.join(carpeta, "Informe Final.pdf")
+        open(real, "wb").write(b"x")
+        assert R(f"convierte {real} a word") == [real] and R1(f"mezcla C:\\no\\existe.pdf y {real}") == real
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+@prueba
+def las_ayudas_arreglan_tildes_rotas_y_descartan_avisos_de_librerias():
+    ns = _ayudas()
+    roto = "Archivo convertido: C:\\Convertí\\Año.docx".encode("utf-8").decode("cp1252")
+    assert ns["_texto_limpio"](roto) == "Archivo convertido: C:\\Convertí\\Año.docx"
+    assert ns["_texto_limpio"]("Ñandú Â ok") == "Ñandú Â ok"
+    ruidosa = ns["_envolver_ayudas"](lambda t: (print("aviso de fitz"), "listo ñ")[1])
+    assert ruidosa("x") == "listo ñ"
+
+
+@prueba
+def con_guardia_da_las_ayudas_a_toda_habilidad_con_archivos_y_la_guardia_solo_a_escribir():
+    lee = "# NECESITA: archivos\n" + HABILIDAD_BUENA
+    final = depredador.con_guardia(lee)
+    assert depredador._MARCA_AYUDAS in final and depredador._MARCA_GUARDIA not in final
+    assert depredador.con_guardia(final) == final
+    escribe = depredador.con_guardia(HABILIDAD_ESCRIBE)
+    assert depredador._MARCA_AYUDAS in escribe and depredador._MARCA_GUARDIA in escribe
+    assert depredador.con_guardia(escribe) == escribe
+    compile(escribe, "x", "exec")
+
+
+@prueba
+def una_habilidad_de_archivos_con_su_propia_regex_de_ruta_se_corrige():
+    mala = ("# NECESITA: archivos\nimport re\ndef ejecutar(texto):\n    m = re.search(r'\"([^\"]+\\.pdf)\"', texto.lower())\n"
+            "    return m.group(1) if m else 'nada'\ndef probar():\n    pass\n")
+    assert "_ruta_de" in depredador._problema_de_rutas(mala)
+    assert depredador._problema_de_rutas(mala.replace("re.search(", "_ruta_de(")) == ""
+    assert depredador._problema_de_rutas(mala.replace("# NECESITA: archivos\n", "")) == ""
+
+
+@prueba
+def la_respuesta_de_una_habilidad_no_se_mezcla_con_avisos_ni_pierde_tildes():
+    from core import evolucion as evo
+    codigo = ("import sys, json\n_real, sys.stdout = sys.stdout, sys.stderr\n"
+              "sys.stdout.reconfigure(encoding='cp1252', errors='replace')\n"          # consola de Windows
+              "print('FutureWarning: fitz is deprecated ñ')\n"
+              "sys.stderr.write('warnings.warn(x)\\n')\n"
+              f"_real.write({evo._MARCA_RESPUESTA!r} + json.dumps('Convertí el año') + {evo._MARCA_RESPUESTA!r})\n")
+    ok, salida, errores = evo._correr_aislado_sep(codigo)
+    assert ok and evo._respuesta_de(salida) == "Convertí el año", (salida, errores)
+    assert evo._respuesta_de("solo ruido") == "" and evo._respuesta_de("") == ""
+
+
+
+@prueba
+def la_busqueda_corta_no_pierde_lo_importante_y_sube_al_repo_que_se_llama_como_lo_pedido():
+    assert depredador._consulta_corta("convert images pdf") == "images pdf"     # antes quedaba «convert images»
+    assert depredador._consulta_corta("pdf docx") == "pdf docx"
+    assert depredador._en_singular("images pdf") == "image pdf" and depredador._en_singular("class tools") == "class tool"
+    tema = "convertir imagenes a pdf"
+    ruido = {"full_name": "otro/plutoprint", "description": "Generating PDFs and images from HTML", "topics": []}
+    bueno = {"full_name": "salikx/image2pdf", "description": "merge images into pdf", "topics": []}
+    assert depredador._afinidad_nombre(bueno, tema) == 2 and depredador._afinidad_nombre(ruido, tema) == 0
+
+
+@prueba
+def github_sin_licencia_detectada_se_lee_del_archivo_y_no_se_descarta_sin_mirar():
+    respuesta = {"items": [{"full_name": "a/b", "license": None, "default_branch": "main"},
+                           {"full_name": "c/d", "license": {"spdx_id": "NOASSERTION"}, "default_branch": "main"},
+                           {"full_name": "e/f", "license": {"spdx_id": "MIT"}, "default_branch": "main"}]}
+    r = fuentes.buscar_github("x", lambda *a, **k: respuesta)
+    assert r[0]["licencia_por_archivo"] and r[1]["licencia_por_archivo"] and not r[2].get("licencia_por_archivo")
+    assert depredador.es_buena_presa({**r[0], "size": 10, "stargazers_count": 99, "pushed_at": "2026-01-01"})[0]
+    assert not depredador.es_buena_presa({**r[0], "license": {"spdx_id": "GPL-3.0"}, "licencia_por_archivo": False,
+                                          "size": 10, "stargazers_count": 99, "pushed_at": "2026-01-01"})[0]
+
+
+@prueba
+def el_autotest_que_se_pasa_de_tiempo_no_es_un_fallo_ni_un_traceback():
+    import subprocess
+    from core import mejora_continua as mc
+    original = subprocess.run
+    def lento(*a, **k):
+        raise subprocess.TimeoutExpired(a[0], 600)
+    subprocess.run = lento
+    try:
+        ok, mal, texto = mc._correr_autotest()
+    finally:
+        subprocess.run = original
+    assert (ok, mal) == (0, 0) and "10 minutos" in texto
+
+
+
+@prueba
+def una_orden_de_otro_tipo_de_archivo_no_es_de_la_habilidad_y_se_sale_a_cazar():
+    ns = _ayudas()
+    assert ns["_ruta_ajena"](r"convierte imagen a pdf C:\Users\Ana\foto.png", (".pdf", ".docx"))
+    assert not ns["_ruta_ajena"](r"convierte C:\Users\Ana\a.pdf a word", (".pdf", ".docx"))
+    assert not ns["_ruta_ajena"]("hola", (".pdf",))
+    assert depredador._tema_de_orden(r"convierte imagen a pdf C:\Users\danif\Mis Fotos\foto.png") == "convierte imagen a pdf"
+    p = Parche()
+    d = tempfile.mkdtemp()
+    try:
+        p.poner(depredador, "ARCH", os.path.join(d, "estado.json"))
+        llamadas = []
+        p.poner(depredador, "cazar", lambda tema, **k: (llamadas.append(tema), (False, "x"))[1])
+        p.poner(depredador.comun, "en_hilo", lambda f, nombre=None: f())
+        p.poner(depredador.comun, "msg", lambda *a, **k: None)
+        from core import evolucion as evo
+        p.poner(evo, "anotar_no_se", lambda *a, **k: None)
+        aviso = depredador.cazar_para_orden(r"convierte imagen a pdf C:\Users\Ana\foto.png")
+        assert aviso and "convierte imagen a pdf" in aviso and llamadas == ["convierte imagen a pdf"], (aviso, llamadas)
+        assert depredador.cazar_para_orden(r"C:\Users\Ana\foto.png") is None          # sin decir qué quiere, no se caza
+    finally:
+        p.quitar()
+        shutil.rmtree(d, ignore_errors=True)
+
 
 
 def main():

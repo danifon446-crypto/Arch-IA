@@ -63,6 +63,12 @@ def buscar_github(consulta, get):
     for r in datos.get("items", []):
         r = dict(r)
         r["fuente"] = "github"
+        lic = ((r.get("license") or {}).get("spdx_id") or "").upper()
+        if lic in ("", "NOASSERTION"):
+            # GitHub no reconoció la licencia (muchos repos MIT traen el LICENSE a su modo): se lee del archivo ya
+            # dentro de la cuarentena, igual que en Codeberg. Si tampoco ahí es libre, se suelta.
+            r["license"] = None
+            r["licencia_por_archivo"] = True
         r["zip_url"] = (f"https://codeload.github.com/{r.get('full_name')}/zip/refs/heads/"
                         f"{_q(r.get('default_branch') or 'main')}")
         salida.append(r)

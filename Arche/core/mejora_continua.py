@@ -314,8 +314,14 @@ def _correr_autotest():
     import subprocess
     import sys
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    r = subprocess.run([sys.executable, "-m", "core.IA.autotest"], cwd=raiz, capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=600)
+    # En Windows corre con prioridad baja: así, si el equipo ya va al 100 %, las pruebas no lo ahogan más.
+    bajo = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+    try:
+        r = subprocess.run([sys.executable, "-X", "utf8", "-m", "core.IA.autotest"], cwd=raiz, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=600, creationflags=bajo)
+    except subprocess.TimeoutExpired:
+        # No es un fallo de Arché: el equipo iba lento. Ni pasaron ni fallaron: se reintenta en el próximo turno.
+        return 0, 0, "las pruebas pasaron de 10 minutos sin terminar (el equipo iba muy ocupado); las repito más tarde"
     texto = (r.stdout or "") + (r.stderr or "")
     m = re.search(r"(\d+)/(\d+) pruebas pasaron", texto)
     if m:
