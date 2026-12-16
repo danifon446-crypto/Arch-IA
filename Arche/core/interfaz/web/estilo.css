@@ -512,6 +512,8 @@ label.btn { cursor: pointer; }
 #nota-texto { min-height: 46vh; resize: vertical; line-height: 1.6; }
 .avisos { position: fixed; z-index: 60; right: 24px; bottom: 24px; display: flex; flex-direction: column-reverse; gap: 8px; width: min(360px, 90vw); pointer-events: none; }
 .avisos.arriba { bottom: auto; top: 22px; flex-direction: column; }
+/* en la pantalla principal la barra de escribir ocupa el borde de abajo: los avisos van arriba para no taparla */
+[data-seccion="inicio"] .avisos:not(.arriba) { bottom: auto; top: 70px; flex-direction: column; }
 .aviso { pointer-events: auto; display: flex; gap: 10px; align-items: flex-start; padding: 12px 15px; border-radius: 15px; background: var(--panel); border: 1px solid var(--borde); box-shadow: 0 18px 44px -18px #000; font-size: .9rem; animation: aparece .2s ease-out; cursor: pointer; }
 .aviso::before { content: ""; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--a2); flex: none; }
 .aviso.error::before { background: var(--alerta); }

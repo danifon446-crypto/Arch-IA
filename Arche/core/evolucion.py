@@ -153,6 +153,16 @@ def _palabras(texto):
     return {p for p in re.findall(r"[a-z0-9]{3,}", _norm(texto)) if p not in _VACIAS}
 
 
+_VACIAS_CORTAS = set("mi tu me te le ya si no ni yo ok oh ah eh uh mm hm da di dé ve va ha he".split())
+
+
+def _claves_de(texto):
+    """Palabras para decidir qué habilidad atiende una orden: como _palabras, pero también las de 2 letras que
+    significan algo («qr», «7z», «ip»). Las PALABRAS de una habilidad pueden ser frases («código qr»): cuenta
+    cada palabra."""
+    return {p for p in re.findall(r"[a-z0-9]{2,}", _norm(texto)) if p not in _VACIAS and p not in _VACIAS_CORTAS}
+
+
 def _parecido(a, b):
     pa, pb = _palabras(a), _palabras(b)
     if not pa or not pb:
@@ -281,13 +291,33 @@ def _llm(prompt, sistema="", temperatura=0.5, codigo=False, max_tokens=500, juez
         if sistema:
             mensajes.append({"role": "system", "content": sistema})
         mensajes.append({"role": "user", "content": prompt})
-        r = ollama.chat(model=modelo_codigo if codigo else modelo, messages=mensajes,
-                        options={"temperature": temperatura, "num_predict": max_tokens},
-                        keep_alive="5m")
+        # Con tope de tiempo: ollama.chat no tiene, y si Ollama se trababa, quien esperaba (el Depredador con su
+        # candado de caza, la fábrica...) se quedaba colgado hasta reiniciar Arché.
+        resultado = {}
+
+        def _llamar():
+            try:
+                resultado["r"] = ollama.chat(model=modelo_codigo if codigo else modelo, messages=mensajes,
+                                             options={"temperature": temperatura, "num_predict": max_tokens},
+                                             keep_alive="5m")
+            except Exception as err:          # noqa: BLE001 — se informa abajo
+                resultado["error"] = err
+        hilo = threading.Thread(target=_llamar, name="arche-llm", daemon=True)
+        hilo.start()
+        hilo.join(TIEMPO_LLM)
+        if hilo.is_alive():
+            _diario("error_modelo", f"el modelo no respondió en {TIEMPO_LLM} s")
+            return ""
+        if "error" in resultado:
+            raise resultado["error"]
+        r = resultado.get("r") or {}
         return (r.get("message") or {}).get("content", "").strip()
     except Exception as e:
         _diario("error_modelo", str(e)[:200])
         return ""
+
+
+TIEMPO_LLM = 420          # segundos que se espera a Ollama por respuesta (en CPU, 2500 tokens de código tardan)
 
 
 # ------------------------------------------------------------------
@@ -1280,7 +1310,7 @@ def _habilidades_candidatas(texto, hab):
     """[(nombre, info)] de las habilidades que comparten palabras con la orden, las que más palabras comparten primero
     (a igualdad, en el orden en que se aprendieron). Antes se probaba la primera que compartiera UNA palabra, y una
     habilidad de «pdf a word» se interponía ante «extrae el texto del pdf»."""
-    palabras = _palabras(texto)
+    palabras = _claves_de(texto)
     puntuadas = []
     for orden, (nombre, info) in enumerate(hab.items()):
         ruta = os.path.join(CARPETA_HABILIDADES, nombre + ".py")
@@ -1293,7 +1323,7 @@ def _habilidades_candidatas(texto, hab):
                            and any(getattr(t, "id", "") == "PALABRAS" for t in n.targets)), [])
         except Exception:
             continue
-        comunes = len(palabras & {_norm(c) for c in claves})
+        comunes = len(palabras & set().union(set(), *(_claves_de(str(c)) for c in claves)))
         if comunes:
             puntuadas.append((-comunes, orden, nombre, info))
     puntuadas.sort(key=lambda x: x[:2])
@@ -1312,7 +1342,8 @@ def usar_habilidad(texto):
                   f"from core.habilidades_auto import {nombre} as h\n"
                   f"_r = h.ejecutar(json.loads({json.dumps(json.dumps(texto))}))\n"
                   f"_real.write({_MARCA_RESPUESTA!r} + json.dumps('' if _r is None else str(_r)) + {_MARCA_RESPUESTA!r})\n")
-        ok, salida, _errores = _correr_aislado_sep(codigo, cwd=BASE, tiempo=15)
+        # 60 s: con librerías pesadas (pandas, fitz) solo cargarlas pasa de 15 s en frío y la habilidad «fallaba»
+        ok, salida, _errores = _correr_aislado_sep(codigo, cwd=BASE, tiempo=TIEMPO_HABILIDAD)
         respuesta = _respuesta_de(salida) if ok else ""
         if respuesta.strip():
             info["usos"] = info.get("usos", 0) + 1
@@ -1322,6 +1353,7 @@ def usar_habilidad(texto):
 
 
 _MARCA_RESPUESTA = "\x00ARCHE_RESPUESTA\x00"
+TIEMPO_HABILIDAD = 60          # segundos que puede tardar una habilidad en contestar
 
 
 def _respuesta_de(salida):
@@ -1379,7 +1411,18 @@ def _candidatas(capas):
         profunda = capas + [max(64, capas[-1] // 2)]
         if sum(profunda) <= MAX_NEURONAS:
             salida.append(("una capa más", profunda))
+    # PODA: antes la red solo podía crecer. Con pocos ejemplos por intención una red
+    # grande memoriza; si una más chica acierta lo mismo, es mejor (entrena y responde
+    # más rápido, generaliza mejor). Se acepta si NO acierta menos (ver neurogenesis).
+    angosta = [max(MIN_NEURONAS_CAPA, int(round(c / 1.5 / 32.0)) * 32) for c in capas]
+    if angosta != capas:
+        salida.append(("más angosta", angosta))
+    if len(capas) > 1:
+        salida.append(("una capa menos", capas[:-1]))
     return salida
+
+
+MIN_NEURONAS_CAPA = 64       # la poda nunca deja una capa con menos neuronas que esto
 
 
 def _datos_redes():
@@ -1400,19 +1443,25 @@ def _medir_red(capas, alpha, activacion, X, y):
     from sklearn.preprocessing import LabelEncoder
     from core.IA.clasificador import _nueva_red
     yc = LabelEncoder().fit_transform(y)
+    from core.IA.clasificador import n_jobs_seguro
+    # Se mide la red TAL CUAL se entrena de verdad (clasificador._nueva_red). Antes se medía con
+    # early_stopping=True, que la red real no usa: la que ganaba aquí no era la que se usaba después.
+    # n_jobs_seguro: el modo sueño corre en un hilo de fondo y ahí -1 puede colgarse en Windows.
     red = _nueva_red().set_params(red__hidden_layer_sizes=tuple(capas), red__alpha=alpha,
-                                  red__activation=activacion, red__early_stopping=True)
+                                  red__activation=activacion)
     cv = StratifiedKFold(n_splits=MIN_CLASE_NEURO, shuffle=True, random_state=42)
-    return float(cross_val_score(red, X, yc, cv=cv, scoring="accuracy", n_jobs=-1).mean())
+    return float(cross_val_score(red, X, yc, cv=cv, scoring="accuracy", n_jobs=n_jobs_seguro()).mean())
 
 
 def _mas_ejemplos_para_redes():
     """Más datos = vale la pena una red más grande. Usa el generador que ya tiene Arché."""
     try:
         from core.IA import entrenador_masivo
-        r = entrenador_masivo.entrenar_rapido(por_intencion=3, detener_evento=_detener, silencioso=True) or {}
+        # Solo donde fallo (pocos ejemplos o intenciones que se confunden), con frases de contraste:
+        # antes eran 3 frases para CADA intención, aunque ya las reconociera bien.
+        r = entrenador_masivo.entrenar_enfocado(por_intencion=6, detener_evento=_detener, silencioso=True) or {}
         n = int(r.get("aceptadas", 0))
-        return [f"me generé {n} frases nuevas para entrenar mis redes"] if n else []
+        return [f"me generé {n} frases nuevas para mis intenciones más flojas"] if n else []
     except Exception as e:
         _diario("neuro", f"no pude generar ejemplos: {e}"[:200])
         return []
@@ -1446,12 +1495,14 @@ def neurogenesis(medir=None, datos=None, reentrenar=None):
             _diario("neuro", f"{cand}: {e}"[:200])
             continue
         _diario("neuro", f"probé {cand} ({tipo}): {score:.1%} contra {actual:.1%} de {capas}")
-        if score >= mejor_score + MEJORA_MINIMA:
+        mas_chica = sum(cand) < sum(capas)
+        # crecer exige +MEJORA_MINIMA; achicarse basta con no acertar menos
+        if score >= mejor_score + (0.0 if mas_chica and mejor_tipo is None else MEJORA_MINIMA):
             mejor_capas, mejor_score, mejor_tipo = cand, score, tipo
     a["actual"]["score"] = round(mejor_score, 4)
     if mejor_tipo is None:
         _guardar(ARCH_ARQUITECTURA, a)
-        return [f"probé redes más grandes pero la actual {tuple(capas)} sigue siendo la mejor ({actual:.0%})"]
+        return [f"probé redes más grandes y más chicas, pero la actual {tuple(capas)} sigue siendo la mejor ({actual:.0%})"]
     a["historial"].append({"cuando": _ahora(), "de": capas, "a": mejor_capas, "como": mejor_tipo,
                            "antes": round(actual, 4), "despues": round(mejor_score, 4), "ejemplos": int(len(y))})
     a["actual"]["hidden_layer_sizes"] = mejor_capas
@@ -1465,8 +1516,9 @@ def neurogenesis(medir=None, datos=None, reentrenar=None):
             clasificador_jerarquico.entrenar_jerarquico(silencioso=True)
     except Exception as e:
         _diario("neuro", f"creció pero no pude reentrenar: {e}"[:200])
-    _diario("neuro", f"mi red creció de {tuple(capas)} a {tuple(mejor_capas)} ({actual:.1%} -> {mejor_score:.1%})")
-    return [f"mi red neuronal creció ({mejor_tipo}): {tuple(capas)} → {tuple(mejor_capas)} neuronas, "
+    _diario("neuro", f"mi red cambió de {tuple(capas)} a {tuple(mejor_capas)} ({actual:.1%} -> {mejor_score:.1%})")
+    verbo = "se achicó" if sum(mejor_capas) < sum(capas) else "creció"
+    return [f"mi red neuronal {verbo} ({mejor_tipo}): {tuple(capas)} → {tuple(mejor_capas)} neuronas, "
             f"acierto {actual:.0%} → {mejor_score:.0%}"]
 
 

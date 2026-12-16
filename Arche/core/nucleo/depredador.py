@@ -68,6 +68,7 @@ MAX_TAMANO_KB = 3000
 MAX_ANTIGUEDAD_DIAS = 4 * 365
 MINUTOS_INACTIVO_PARA_CAZAR = 20
 INTENTOS_POR_TEMA = 2
+DIAS_SIN_REPETIR_PRESA = 30          # un repo que ya se soltó o se descartó no se vuelve a bajar en este tiempo
 
 _lock_caza = threading.Lock()
 
@@ -82,6 +83,7 @@ def _estado():
     e.setdefault("presas", [])
     e.setdefault("lista_negra", [])
     e.setdefault("cazas_por_dia", {})
+    e.setdefault("auto_por_dia", {})     # solo las cazas que hizo sola (las pedidas no gastan su cupo)
     e.setdefault("intentos", {})
     e.setdefault("fuentes_apagadas", [])
     e.setdefault("librerias", [])
@@ -103,6 +105,7 @@ def _estado():
 def _guardar(e):
     e["presas"] = e["presas"][-200:]
     e["cazas_por_dia"] = dict(sorted(e["cazas_por_dia"].items())[-14:])
+    e["auto_por_dia"] = dict(sorted(e.get("auto_por_dia", {}).items())[-14:])
     comun.guardar(ARCH, e)
 
 
@@ -111,7 +114,13 @@ def presas_absorbidas():
 
 
 def _cazas_hoy():
+    """Todas las cazas de hoy (las que hizo sola y las que le pediste)."""
     return int(_estado()["cazas_por_dia"].get(comun.hoy(), 0))
+
+
+def _cazas_solas_hoy():
+    """Solo las cazas que hizo sola hoy: son las que tienen tope por día."""
+    return int(_estado()["auto_por_dia"].get(comun.hoy(), 0))
 
 
 def _maximo_por_dia():
@@ -122,7 +131,7 @@ def _maximo_por_dia():
         return 1
 
 
-_lock_estado = threading.Lock()
+_lock_estado = threading.RLock()
 
 
 def _nueva_presa(**datos):
@@ -136,11 +145,46 @@ def _nueva_presa(**datos):
 
 
 def _actualizar_presa(id_presa, **cambios):
-    e = _estado()
-    for p in e["presas"]:
-        if p.get("id") == id_presa:
-            p.update(cambios)
-    _guardar(e)
+    """True si la presa existía y se cambió."""
+    with _lock_estado:
+        e = _estado()
+        hallada = False
+        for p in e["presas"]:
+            if p.get("id") == id_presa:
+                p.update(cambios)
+                hallada = True
+        if hallada:
+            _guardar(e)
+    return hallada
+
+
+def _soltar(tema, repo, motivo, fuente):
+    """Anota una presa que no sirvió, para no volver a bajarla en DIAS_SIN_REPETIR_PRESA días."""
+    _nueva_presa(tema=tema, repo=repo["full_name"], url=repo.get("html_url"), estado="soltada", motivo=motivo,
+                 fuente=fuente)
+
+
+# Motivos que no dependen de lo que se buscaba: el repo no sirve para NINGÚN tema.
+_MOTIVOS_DE_REPO = ("licencia", "sospechosa", "no tenía código")
+
+
+def ya_rechazada(nombre_repo, tema, presas=None):
+    """True si ese repo ya se soltó o se descartó hace poco: para el mismo tema, o para cualquiera si el motivo es
+    del repo (su licencia, que era sospechoso). Así no se baja y se rechaza lo mismo en cada caza."""
+    limite = datetime.now() - timedelta(days=DIAS_SIN_REPETIR_PRESA)
+    clave = comun.norm(_tema_de_orden(tema) or tema)
+    for p in (presas if presas is not None else _estado()["presas"]):
+        if p.get("repo") != nombre_repo or p.get("estado") not in ("soltada", "descartada"):
+            continue
+        try:
+            if datetime.strptime(str(p.get("cuando", ""))[:19], "%Y-%m-%d %H:%M:%S") < limite:
+                continue
+        except ValueError:
+            pass
+        mismo_tema = comun.norm(_tema_de_orden(p.get("tema", "")) or p.get("tema", "")) == clave
+        if mismo_tema or str(p.get("motivo", "")).startswith(_MOTIVOS_DE_REPO):
+            return True
+    return False
 
 
 def _presa(id_presa):
@@ -215,9 +259,61 @@ DICCIONARIO = {
     "huella": "fingerprint", "integridad": "integrity", "deteccion": "detection", "amenazas": "threats",
     "anomalias": "anomaly", "analizar": "analyze", "analisis": "analysis", "paquetes": "packets",
     "trafico": "traffic",
+    # archivos y carpetas
+    "carpeta": "folder", "carpetas": "folders", "directorio": "directory", "directorios": "directories",
+    "comprimido": "compressed", "descomprimir": "decompress", "empaquetar": "archive", "respaldo": "backup",
+    "respaldar": "backup", "copia": "backup", "documento": "document", "documentos": "documents",
+    "hoja": "spreadsheet", "presentacion": "presentation", "diapositivas": "slides", "libro": "book",
+    "pasar": "convert", "transformar": "convert", "cambiar": "convert", "unir": "merge", "juntar": "merge",
+    "combinar": "merge", "dividir": "split", "separar": "split", "reducir": "compress", "redimensionar": "resize",
+    "escalar": "resize", "enlace": "link", "enlaces": "links", "vinculo": "link", "acortar": "shorten", "acortador": "shortener", "rotar": "rotate", "recortar": "crop", "marca": "watermark", "metadatos": "metadata",
 }
 _VACIAS_BUSQUEDA = {"de", "la", "el", "los", "las", "un", "una", "y", "o", "a", "en", "con", "para", "por", "que",
-                    "como", "mis", "mi", "del", "al", "se", "sin", "sobre", "hacer", "algo", "cosas"}
+                    "como", "mis", "mi", "del", "al", "se", "sin", "sobre", "hacer", "algo", "cosas", "este", "esta",
+                    "estos", "estas", "ese", "esa", "todo", "todos", "todas", "me", "lo", "le", "les", "su", "sus"}
+# Formas que no salen quitando la terminación (convierte -> convertir) y errores de dedo frecuentes.
+_IRREGULARES = {"convierte": "convertir", "convierta": "convertir", "convierto": "convertir",
+                "conviertes": "convertir", "conviertan": "convertir", "convertí": "convertir",
+                "covertir": "convertir", "convetir": "convertir", "comvertir": "convertir", "converti": "convertir",
+                "extrae": "extraer", "extraiga": "extraer", "extraigo": "extraer", "extraelo": "extraer",
+                "traduce": "traducir", "traduzca": "traducir", "traduzco": "traducir",
+                "reduce": "reducir", "reduzca": "reducir", "une": "unir", "unelos": "unir", "pon": "", "haz": "", "dame": "", "quiero": ""}
+# Terminaciones de verbos regulares (comprime -> comprim + ir) y pronombres pegados (conviertelo -> convierte).
+_TERMINACIONES = sorted({"o", "a", "as", "an", "e", "es", "en", "amos", "emos", "imos", "ando", "iendo", "ado",
+                         "ada", "ados", "adas", "ido", "ida", "idos", "idas", "ame", "eme", "ime"}, key=len, reverse=True)
+_PRONOMBRES = ("selos", "selas", "melo", "mela", "los", "las", "lo", "la", "me", "le")
+# Nombres técnicos que valen igual en español y en inglés (formatos, siglas): se buscan tal cual.
+_TECNICAS = {"zip", "rar", "7z", "tar", "gz", "txt", "csv", "json", "xml", "html", "md", "markdown", "yaml", "yml",
+             "mp3", "mp4", "wav", "ogg", "flac", "m4a", "avi", "mkv", "mov", "webm", "png", "jpg", "jpeg", "gif", "bmp",
+             "svg", "webp", "ico", "tiff", "heic", "docx", "doc", "xlsx", "xls", "pptx", "odt", "ods", "epub", "rtf",
+             "ocr", "qr", "pdf", "sql", "sqlite", "api", "gpx", "srt", "exif", "base64", "ascii", "unicode", "utf8",
+             "ics", "vcf", "kml", "geojson", "ini", "toml", "log", "logs", "url", "urls", "rss", "ip", "dns", "ssl",
+             "https", "http", "ftp", "ssh", "regex", "bit", "bits", "byte", "bytes", "hex", "rgb", "hsv", "cmyk"}
+
+
+def _a_ingles(p, profundidad=0):
+    """Una palabra en español (también conjugada, con pronombre pegado o con un error de dedo común) -> inglés.
+    None si no la reconoce. '' si es una palabra de relleno («haz», «dame»)."""
+    if p in DICCIONARIO:
+        return DICCIONARIO[p]
+    if p in _IRREGULARES:
+        base = _IRREGULARES[p]
+        return DICCIONARIO.get(base, "") if base else ""
+    if p in _TECNICAS:
+        return p
+    for fin in _TERMINACIONES:
+        if p.endswith(fin) and len(p) - len(fin) >= 3:
+            raiz = p[:-len(fin)]
+            for infinitivo in (raiz + "ar", raiz + "er", raiz + "ir"):
+                if infinitivo in DICCIONARIO:
+                    return DICCIONARIO[infinitivo]
+    if profundidad == 0:
+        for pron in _PRONOMBRES:
+            if p.endswith(pron) and len(p) - len(pron) >= 4:
+                r = _a_ingles(p[:-len(pron)], 1)
+                if r is not None:
+                    return r
+    return None
 
 
 def traducir_tema(tema):
@@ -226,28 +322,40 @@ def traducir_tema(tema):
     for p in comun.norm(tema).split():
         if p in _VACIAS_BUSQUEDA:
             continue
-        if p in DICCIONARIO:
-            salida.append(DICCIONARIO[p])
+        en = _a_ingles(p)
+        if en:
+            salida.append(en)
     return " ".join(dict.fromkeys(salida))
 
 
+_SOLO_ESPANOL = ({k for k, v in DICCIONARIO.items() if k != v} | _VACIAS_BUSQUEDA) - set(DICCIONARIO.values()) - {"a", "word", "red"}
+
+
 def _parece_espanol(texto):
-    t = comun.norm(texto)
-    return bool(set(t.split()) & (_VACIAS_BUSQUEDA | set(DICCIONARIO))) and not set(t.split()) <= set(DICCIONARIO.values())
+    """True si la búsqueda tiene palabras que solo existen en español. Las que son iguales en los dos idiomas
+    («qr», «pdf», «robot», «excel») no cuentan: «python qr code» se descartaba por la «qr»."""
+    return bool(set(comun.norm(texto).split()) & _SOLO_ESPANOL)
 
 
 # Palabras que dicen QUÉ SE HACE y no DE QUÉ trata. No sirven para decidir si un repo es de lo que se busca:
 # «convert» aparece en miles de repos. Lo que cuenta son los demás conceptos (pdf, docx, temperature...).
 _GENERICAS = {"convert", "converter", "read", "reader", "extract", "generate", "generator", "create", "file", "files",
               "text", "download", "organize", "sort", "search", "clean", "rename", "calculate", "detect", "analyze",
-              "analysis", "tool", "tools", "words", "name", "names"}
+              "analysis", "tool", "tools", "words", "name", "names", "folder", "folders", "directory", "directories",
+              "document", "documents", "code", "codes", "program", "app",
+              "link", "links", "url", "urls"}
 # Un mismo concepto con otros nombres (si el repo dice «word» y se buscaba «docx», es lo mismo).
 _SINONIMOS = {"docx": ("docx", "word", "doc"), "image": ("image", "png", "jpg", "jpeg"),
               "images": ("image", "png", "jpg", "jpeg"), "photo": ("photo", "image", "jpg"),
               "photos": ("photo", "image", "jpg"), "excel": ("excel", "xlsx", "xls"),
               "currency": ("currency", "money", "exchange"), "money": ("currency", "money", "exchange"),
               "speech": ("speech", "voice", "tts"), "screenshot": ("screenshot", "capture"),
-              "barcode": ("barcode", "qr"), "qr": ("barcode", "qr")}
+              "barcode": ("barcode", "qr"), "qr": ("barcode", "qr"),
+              "txt": ("txt", "text", "plain"), "zip": ("zip", "archive", "compress"),
+              "compress": ("compress", "zip", "archive"), "folder": ("folder", "directory"),
+              "folders": ("folder", "directory"), "directory": ("folder", "directory"),
+              "merge": ("merge", "combine", "join"), "split": ("split", "divide"),
+              "decompress": ("decompress", "unzip", "extract"), "mp3": ("mp3", "audio"), "mp4": ("mp4", "video")}
 
 
 def conceptos_del_tema(tema):
@@ -265,7 +373,18 @@ def conceptos_del_tema(tema):
 
 
 def _raices_de(texto):
-    return {p[:5] for p in re.findall(r"[a-z0-9]{3,}", comun.norm(texto or ""))}
+    """Las palabras del texto (desde 2 letras: «qr», «7z», «ip» también cuentan)."""
+    return set(re.findall(r"[a-z0-9]{2,}", comun.norm(texto or "")))
+
+
+def _cubre(raices_concepto, palabras_texto):
+    """True si alguna palabra del texto es ese concepto: misma raíz de 5 letras («converter» ~ «convert»), o, para
+    los conceptos cortos, una palabra que empieza así («qr» está en «qrcode», «pdf» en «pdf2docx»)."""
+    for r in raices_concepto:
+        for p in palabras_texto:
+            if p[:5] == r or (len(r) < 5 and p.startswith(r)):
+                return True
+    return False
 
 
 def _faltan_conceptos(texto, tema):
@@ -275,7 +394,7 @@ def _faltan_conceptos(texto, tema):
     if not conceptos:
         return []
     raices = _raices_de(texto)
-    faltan = [nombre for nombre, r in conceptos if not (r & raices)]
+    faltan = [nombre for nombre, r in conceptos if not _cubre(r, raices)]
     permitidos = 0 if len(conceptos) <= 2 else 1
     return faltan if len(faltan) > permitidos else []
 
@@ -328,13 +447,12 @@ def busquedas_para(tema):
 def trata_del_tema(repo, consulta):
     """True si el nombre, la descripción o los temas del repo hablan de lo que se busca
     (GitHub a veces devuelve repos que solo comparten una palabra suelta, como «units»)."""
-    claves = {p for p in comun.palabras(consulta) if len(p) >= 3}
+    claves = {p for p in re.findall(r"[a-z0-9]{2,}", comun.norm(consulta)) if p not in _VACIAS_BUSQUEDA
+              and p not in ("python", "script", "library", "lib", "py")}
     if not claves:
         return True
-    texto = comun.norm(" ".join([repo.get("full_name", "").replace("/", " ").replace("-", " ").replace("_", " "),
-                                 repo.get("description") or "", " ".join(repo.get("topics") or [])]))
-    raices = {p[:5] for p in re.findall(r"[a-z0-9]{3,}", texto)}
-    coinciden = sum(1 for c in claves if c[:5] in raices)
+    palabras_repo = _raices_de(_texto_repo(repo))
+    coinciden = sum(1 for c in claves if _cubre({c[:5]}, palabras_repo))
     return coinciden >= min(2, len(claves))
 
 
@@ -391,8 +509,8 @@ def _consulta_corta(consulta):
     if len(palabras) <= 2:
         return consulta
     utiles = [p for p in palabras if p.lower() not in _GENERICAS]
-    if 2 <= len(utiles) < len(palabras):
-        return " ".join(utiles[:3])
+    if 1 <= len(utiles) < len(palabras):
+        return " ".join(utiles[:3])                # «generate code qr text link» -> «qr» (no «generate code»)
     return " ".join(palabras[:2])
 
 
@@ -411,13 +529,14 @@ def _afinidad_nombre(repo, tema):
 def _afinidad(repo, tema):
     """Cuántos conceptos de lo pedido aparecen en el nombre, la descripción o los temas del repo."""
     raices = _raices_de(_texto_repo(repo))
-    return sum(1 for _, r in conceptos_del_tema(tema) if r & raices)
+    return sum(1 for _, r in conceptos_del_tema(tema) if _cubre(r, raices))
 
 
 def buscar_presas(tema, lista_negra=()):
     """Busca en todas las plataformas activas. Si una falla, sigue con las otras. Las presas buenas se
     mezclan una por plataforma, para que ninguna se coma todos los lugares."""
     vistos, errores = set(), {}
+    presas_previas = _estado()["presas"]
     activas = fuentes_activas()
     por_fuente = {f: [] for f in activas}
     _ultima_busqueda.update(error="", consultas=busquedas_para(tema), fuentes=activas)
@@ -447,6 +566,8 @@ def buscar_presas(tema, lista_negra=()):
                     continue
                 vistos.add(nombre)
                 ok, _ = es_buena_presa(repo, lista_negra)
+                if ok and ya_rechazada(nombre, tema, presas_previas):
+                    continue
                 if ok and trata_del_tema(repo, consulta) and encaja_con_tema(repo, tema):
                     por_fuente[f].append(repo)
             time.sleep(fuentes.pausa(f))
@@ -511,8 +632,16 @@ def _partes_utiles(carpeta, tema, consultas):
 _FORMATO = (
     "Formato OBLIGATORIO (un solo módulo Python):\n"
     "  def ejecutar(texto: str) -> str   # recibe la frase de la persona y devuelve la respuesta en español\n"
+    "  (texto es la ORDEN COMPLETA, p. ej. «genera un qr de https://ejemplo.com» o «reduce las fotos de C:\\Fotos»: \n"
+    "   saca de ella SOLO el dato que necesitas (el enlace, el número, la ruta) y nunca proceses la frase entera; \n"
+    "   el dato va SIN las palabras de relleno de la orden («de», «con el texto», «que diga») y con sus mayúsculas \n"
+    "   y tildes tal cual: nunca lo saques de la frase pasada a minúsculas; \n"
+    "   probar() tiene que comprobarlo con una orden completa así)\n"
+    "  (la respuesta la lee una persona: frases cortas en español, con las rutas de lo que creó o encontró; NUNCA JSON, \n"
+    "   listas de Python ni diccionarios. Si no encontró nada, dilo con una frase)\n"
     "  def probar() -> None              # 4+ asserts que comprueban ejecutar() sin internet\n"
-    "  PALABRAS = [...]                  # palabras clave específicas que activan la habilidad\n"
+    "  PALABRAS = [...]                  # palabras clave específicas que activan la habilidad: palabras SUELTAS como\n"
+    "                                    # las dice la persona, también conjugadas (une, unir, junta; comprime, comprimir)\n"
     "  DESCRIPCION = '...'\n"
     "Reglas: nada de subprocess, socket, eval, exec, ni renombrar o mover archivos. Borrar (os.remove, unlink) solo "
     "tus propios archivos temporales, y solo con el permiso escribir. Si la tarea de verdad "
@@ -522,7 +651,8 @@ _FORMATO = (
     "Si crea archivos: escribe SOLO dentro de la carpeta que devuelve _salida_arche() (esa función ya existe: no la "
     "definas ni la importes; la carpeta también existe, no uses makedirs ni mkdir). Nunca sobrescribas el archivo "
     "original: guarda con otro nombre o extensión, y devuelve en la respuesta la ruta completa del archivo creado. "
-    "En probar() crea las entradas y salidas de prueba con el módulo tempfile (no escribas en _salida_arche()).\n"
+    "En probar() crea las entradas y salidas de prueba con el módulo tempfile (no escribas en _salida_arche()); "
+    "SOLO dentro de probar() puedes crear subcarpetas de prueba con os.makedirs dentro de tempfile.mkdtemp().\n"
     "Si la frase trae la RUTA de un archivo (en Windows: C:\\Users\\Nombre Apellido\\Mi archivo.pdf, casi siempre SIN comillas, \n"
     "con tildes y espacios), sácala SIEMPRE con las ayudas que Arché ya trae (no las definas ni las importes): \n"
     "_ruta_de(texto, ('.pdf', '.docx')) devuelve UNA ruta (o None) y _rutas_de(texto) devuelve todas, en orden; \n"
@@ -778,9 +908,13 @@ def _arche_ayudas():
         rutas = _rutas_de(texto, extensiones)
         return next((r for r in rutas if os.path.isfile(r)), rutas[0] if rutas else None)
 
-    def _ruta_ajena(texto, extensiones):
+    def _ruta_ajena(texto, extensiones=None):
         """True si la frase trae una ruta de archivo pero de OTRO tipo que los que maneja esta habilidad
-        (ella solo hace .pdf y le piden un .png): la orden no es para ella."""
+        (ella solo hace .pdf y le piden un .png): la orden no es para ella. Sin extensiones no se puede saber: False."""
+        if not extensiones:
+            return False
+        if isinstance(extensiones, str):
+            extensiones = (extensiones,)
         return bool(_rutas_de(texto)) and not _rutas_de(texto, extensiones)
 
     def _texto_limpio(t):
@@ -815,14 +949,15 @@ ejecutar = _envolver_ayudas(ejecutar)
 
 
 def con_guardia(codigo):
-    """Agrega a una habilidad que maneja archivos las ayudas de rutas y salida (una sola vez) y, si además
-    declara «escribir», la guardia de escritura (también una sola vez)."""
+    """Agrega a una habilidad que maneja archivos las ayudas de rutas y salida y la guardia de escritura (cada una
+    una sola vez). También a las que solo LEEN: su probar() puede crear archivos de prueba, y la guardia los deja
+    solo en la carpeta temporal (en ejecutar() la revisión no deja escribir nada sin el permiso «escribir»)."""
     permisos = _permisos_de(codigo)
     if "archivos" not in permisos:
         return codigo
     if _MARCA_AYUDAS not in codigo:
         codigo = codigo.rstrip("\n") + "\n" + _AYUDAS
-    if "escribir" in permisos and _MARCA_GUARDIA not in codigo:
+    if _MARCA_GUARDIA not in codigo:
         codigo = codigo.rstrip("\n") + "\n" + _GUARDIA
     return codigo
 
@@ -870,7 +1005,7 @@ def _carpeta_prueba():
 
 def _preparar_carpetas(codigo, carpeta_convertidos=None):
     """Las carpetas donde la guardia deja escribir tienen que existir (la habilidad no puede crearlas)."""
-    if "escribir" not in _permisos_de(codigo):
+    if "archivos" not in _permisos_de(codigo):
         return
     os.makedirs(_carpeta_prueba(), exist_ok=True)
     if carpeta_convertidos:
@@ -1048,8 +1183,9 @@ def _pista(problema):
         return ("No uses shutil: para comprimir una carpeta usa zipfile.ZipFile(destino, 'w', zipfile.ZIP_DEFLATED) "
                 "recorriéndola con os.walk; para copiar un archivo lee con open(origen, 'rb') y escribe con open(destino, 'wb')")
     if "makedirs" in p or "mkdir" in p:
-        return ("No crees carpetas: la carpeta de salida (_salida_arche()) ya existe. Si necesitas orden, pónlo en el "
-                "nombre del archivo")
+        return ("No crees carpetas en ejecutar(): la carpeta de salida (_salida_arche()) ya existe. Si necesitas orden, "
+                "pónlo en el nombre del archivo. En probar() sí puedes crear subcarpetas de prueba dentro de "
+                "tempfile.mkdtemp(), si declaras  # NECESITA: archivos, escribir")
     if any(x in p for x in ("rename", "replace", "rmtree", "remove", "unlink", "rmdir")):
         return "No borres, renombres ni muevas archivos: crea uno nuevo con otro nombre"
     if "subprocess" in p or "system" in p or "popen" in p:
@@ -1083,13 +1219,50 @@ def _sin_crear_carpetas(codigo):
     return "\n".join(lineas)
 
 
+_MODULOS_QUE_SE_OLVIDAN = ("os", "re", "json", "csv", "io", "zipfile", "tempfile", "math", "datetime", "time",
+                           "string", "hashlib", "collections", "itertools", "pathlib", "random", "statistics")
+
+
+def _con_imports_que_faltan(codigo):
+    """Agrega «import os» (y parecidos) si la habilidad usa os.algo sin importarlo: el modelo lo olvidaba y la
+    habilidad fallaba con NameError. Solo módulos estándar; la revisión decide después si tiene permiso de usarlos."""
+    import ast
+    try:
+        arbol = ast.parse(codigo)
+    except SyntaxError:
+        return codigo
+    definidos = set()
+    for n in ast.walk(arbol):
+        if isinstance(n, ast.Import):
+            definidos |= {(a.asname or a.name).split(".")[0] for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            definidos |= {a.asname or a.name for a in n.names}
+        elif isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+            definidos.add(n.name)
+        elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            definidos.add(n.id)
+        elif isinstance(n, ast.arg):
+            definidos.add(n.arg)
+    usados = {n.value.id for n in ast.walk(arbol)
+              if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and isinstance(n.value.ctx, ast.Load)}
+    faltan = [m for m in _MODULOS_QUE_SE_OLVIDAN if m in usados and m not in definidos]
+    if not faltan:
+        return codigo
+    lineas = codigo.split("\n")
+    i = 0
+    while i < len(lineas) and lineas[i].lstrip().startswith("#"):          # después de «# NECESITA: ...»
+        i += 1
+    lineas[i:i] = [f"import {m}" for m in faltan]
+    return "\n".join(lineas)
+
+
 def _pulir(codigo, tema):
     """Revisa el código y, si tiene problemas, se los muestra al modelo para que lo corrija (hasta 2 veces).
     Devuelve (codigo, '') o (None, el_problema)."""
     from core.nucleo import analista, cuarentena
     for intento in range(3):
-        codigo = _sin_crear_carpetas(codigo)
-        problema = _problema_de(codigo, analista, cuarentena, tema, instalar=_instalar_ahora())
+        codigo = _con_imports_que_faltan(_sin_crear_carpetas(codigo))
+        problema =_problema_de(codigo, analista, cuarentena, tema, instalar=_instalar_ahora())
         if not problema:
             return codigo, ""
         if intento == 2:
@@ -1112,20 +1285,21 @@ def digerir_sin_presa(tema):
     Devuelve (codigo, permisos) o (None, motivo)."""
     pedido = (
         "Eres el Depredador de Arché, una asistente en Python. Ninguna presa de GitHub, GitLab o Codeberg sirvió para "
-        f"esta tarea: «{tema}». Escríbela tú: una habilidad NUEVA y autocontenida para Arché que use SOLO la librería "
-        "estándar de Python (por ejemplo zipfile, csv, json, os, re). Que sea CORTA (menos de 120 líneas) y completa. "
-        "Responde SOLO con la línea  # NO_SIRVE  si no se puede hacer así.\n\n"
+        f"esta tarea: «{tema}». Escríbela tú: una habilidad NUEVA y autocontenida para Arché. Usa la librería estándar "
+        "de Python (zipfile, csv, json, os, re...) siempre que alcance; si la tarea de verdad necesita una librería "
+        "conocida de PyPI (por ejemplo qrcode, pypdf, pillow, openpyxl), úsala: Arché la investiga e instala. Que sea "
+        "CORTA (menos de 120 líneas) y completa. Responde SOLO con la línea  # NO_SIRVE  si no se puede hacer.\n\n"
         + _FORMATO + "\n\nResponde SOLO con el código dentro de un bloque ```python, sin explicaciones.")
     bruto = comun.pensar(pedido, temperatura=0.2, codigo=True, max_tokens=2500) or ""
     if re.search(r"(?m)^\s*#?\s*NO_SIRVE\b", bruto) and "def ejecutar" not in bruto:
-        return None, "no se puede hacer solo con la librería estándar"
+        return None, "el modelo dijo que no se puede hacer"
     codigo = comun.extraer_codigo(bruto)
     if not codigo:
         return None, "el modelo no respondió"
     codigo, problema = _pulir(codigo, tema)
     if not codigo:
         return None, problema
-    cabecera = ("# Escrita por el Depredador de Arché con la librería estándar: ninguna presa de internet sirvió.\n"
+    cabecera = ("# Escrita por el Depredador de Arché, sin presa: ninguna presa de internet sirvió.\n"
                 "# No viene de ningún repositorio.\n")
     return cabecera + codigo, _permisos_de(codigo)
 
@@ -1160,7 +1334,114 @@ def _problema_de(codigo, analista, cuarentena, tema=None, instalar=False):
     problema = _problema_de_librerias(codigo, instalar, tema or "")
     if problema:
         return problema
-    return _falla_su_prueba(codigo)
+    return _falla_su_prueba(codigo) or _problema_de_uso(codigo, tema)
+
+
+# Órdenes que NO son para ninguna habilidad cazada: si una las contesta, no está mirando qué le piden.
+_ORDENES_AJENAS = ("pon una alarma a las 6 de la mañana", "qué hora es en Tokio", "sube el volumen al 50")
+_MARCA_USO = "@@ARCHE_USO@@"
+
+
+def _datos_de_prueba():
+    """Una carpeta temporal con nombre con espacios y tildes, subcarpeta, dos archivos iguales, un csv y, si se puede,
+    una foto y un pdf. {'raiz', 'carpeta', 'archivos'}."""
+    import tempfile
+    raiz = tempfile.mkdtemp(prefix="arche_datos_")
+    carpeta = os.path.join(raiz, "Datos de Prueba Año")
+    os.makedirs(os.path.join(carpeta, "sub carpeta"))
+    archivos = []
+
+    def escribir(rel, texto):
+        ruta = os.path.join(carpeta, rel)
+        with open(ruta, "w", encoding="utf-8") as f:
+            f.write(texto)
+        archivos.append(ruta)
+    escribir("notas.txt", "hola arché\nsegunda línea\n")
+    escribir(os.path.join("sub carpeta", "notas copia.txt"), "hola arché\nsegunda línea\n")
+    escribir("tabla.csv", "nombre,ciudad,total\nJosé,\"Bogotá, D.C.\",10.5\nAna,Medellín,3\n")
+    try:
+        from PIL import Image
+        ruta = os.path.join(carpeta, "foto.png")
+        Image.new("RGB", (64, 48), "blue").save(ruta)
+        archivos.append(ruta)
+    except Exception:
+        pass
+    try:
+        from reportlab.pdfgen import canvas
+        ruta = os.path.join(carpeta, "documento.pdf")
+        lienzo = canvas.Canvas(ruta)
+        lienzo.drawString(100, 750, "pagina de prueba")
+        lienzo.save()
+        archivos.append(ruta)
+    except Exception:
+        pass
+    return {"raiz": raiz, "carpeta": carpeta, "archivos": archivos}
+
+
+def _palabras_de_habilidad(codigo):
+    import ast
+    try:
+        for nodo in ast.parse(codigo).body:
+            if isinstance(nodo, ast.Assign) and any(getattr(t, "id", "") == "PALABRAS" for t in nodo.targets):
+                return [str(p) for p in ast.literal_eval(nodo.value)]
+    except (SyntaxError, ValueError):
+        pass
+    return []
+
+
+def _problema_de_uso(codigo, tema=None):
+    """Revisión de uso que hace ARCHÉ (no la prueba que escribió el modelo), igual para cualquier tema:
+      1. que Arché la pueda llamar: sus PALABRAS comparten alguna palabra con lo que se pidió;
+      2. que no conteste órdenes que no son suyas (una que procesa la frase entera las contesta);
+      3. que responda texto para una persona (no JSON, listas ni diccionarios).
+    '' si está bien; si no, qué corregir."""
+    from core import evolucion as evo
+    claves = set().union(set(), *(evo._claves_de(p) for p in _palabras_de_habilidad(codigo)))
+    if tema and claves and not (evo._claves_de(_tema_de_orden(tema) or tema) & claves):
+        sugeridas = ", ".join(sorted(evo._claves_de(_tema_de_orden(tema) or tema))[:6])
+        return (f"sus PALABRAS no tienen ninguna palabra de lo que se pidió («{tema}»), así que Arché nunca la "
+                f"llamaría. Pon en PALABRAS palabras SUELTAS que la persona diría, por ejemplo: {sugeridas}")
+    import tempfile
+    _preparar_carpetas(codigo)
+    ordenes = list(_ORDENES_AJENAS) + ([tema] if tema else [])
+    datos = None
+    if tema and "archivos" in _permisos_de(codigo):
+        # la orden de verdad, con una carpeta y archivos reales (así se ve qué responde cuando SÍ trabaja)
+        datos = _datos_de_prueba()
+        base = _tema_de_orden(tema) or tema
+        ordenes.append(f"{base} {datos['carpeta']}")
+        ordenes += [f"{base} {ruta}" for ruta in datos["archivos"]]
+    script = ("import sys, json; sys.path.insert(0, '.')\nimport hab\nsalida = []\n"
+              f"for o in {ordenes!r}:\n"
+              "    try:\n        r = hab.ejecutar(o)\n        salida.append([type(r).__name__, r if isinstance(r, str) else repr(r)[:200]])\n"
+              "    except Exception as e:\n        salida.append(['error', type(e).__name__ + ': ' + str(e)[:150]])\n"
+              f"print({_MARCA_USO!r} + json.dumps(salida) + {_MARCA_USO!r})\n")
+    with tempfile.TemporaryDirectory(prefix="arche_uso_") as tmp:
+        with open(os.path.join(tmp, "hab.py"), "w", encoding="utf-8") as f:
+            f.write(con_guardia(codigo))
+        ok, salida = evo._correr_aislado(script, cwd=tmp, tiempo=120)
+    if datos:
+        import shutil
+        shutil.rmtree(datos["raiz"], ignore_errors=True)
+    partes = salida.split(_MARCA_USO)
+    if not ok or len(partes) < 3:
+        return ""                                   # no se pudo correr: su propia prueba ya pasó, no se bloquea por esto
+    try:
+        resultados = json.loads(partes[-2])
+    except ValueError:
+        return ""
+    for orden, (tipo, valor) in zip(ordenes, resultados):
+        if tipo not in ("str", "NoneType", "error"):
+            return (f"ejecutar() devolvió {tipo} con «{orden}»; tiene que devolver un texto en español para la persona, "
+                    "o None si la orden no es para ella")
+        if tipo == "str" and valor.strip()[:1] in ("[", "{"):
+            return ("ejecutar() devuelve JSON o una lista; la respuesta la lee una persona: escribe frases cortas en "
+                    "español (por ejemplo «Encontré 2 grupos de duplicados: ...»)")
+    for orden, (tipo, valor) in zip(_ORDENES_AJENAS, resultados):
+        if tipo == "str" and valor.strip():
+            return (f"contestó la orden «{orden}», que no es para ella (respondió «{valor.strip()[:60]}»). Revisa que "
+                    "la orden sea de lo tuyo y saca de ella SOLO el dato que necesitas; si no es para ti, devuelve None")
+    return ""
 
 
 def _falla_su_prueba(codigo):
@@ -1258,8 +1539,19 @@ def _plataformas_txt(lista=None):
     return nombres[0] if len(nombres) == 1 else ", ".join(nombres[:-1]) + " y " + nombres[-1]
 
 
+def _enumerar(cosas):
+    """['a', 'b', 'c'] -> «a, b y c» (con «e» delante de i/hi: «leer archivos e internet»)."""
+    cosas = [c for c in cosas if c]
+    if len(cosas) <= 1:
+        return "".join(cosas)
+    ultima = cosas[-1]
+    y = "e" if re.match(r"(?i)h?i(?![aeiouáéíóú])", comun.norm(ultima)) else "y"
+    return ", ".join(cosas[:-1]) + f" {y} " + ultima
+
+
 def _cerrar_caza(tema, repo, codigo, permisos, menciones, item_id, fuente):
-    """Última parte de una caza: guarda la habilidad y pide permiso, o la instala. (True, explicación) o None."""
+    """Última parte de una caza: guarda la habilidad y pide permiso, o la instala.
+    (True, explicación) si quedó lista o esperando permiso; (False, por qué) si no se pudo instalar."""
     from core import evolucion as evo
     nombre = ("presa_" + evo._slug(tema))[:46]
     lic = ((repo.get("license") or {}).get("spdx_id") or "")
@@ -1273,18 +1565,19 @@ def _cerrar_caza(tema, repo, codigo, permisos, menciones, item_id, fuente):
         if permisos:
             texto_permiso = {"archivos": "leer archivos", "red": "internet",
                              "escribir": "crear archivos nuevos (solo en Database/convertidos)"}
-            partes.append("para funcionar necesita " + " e ".join(texto_permiso.get(x, x) for x in permisos))
+            partes.append("para funcionar necesita " + _enumerar([texto_permiso.get(x, x) for x in permisos]))
         if menciones:
-            partes.append("ojo: el repositorio habla de " + "; ".join(menciones[:3]) +
-                          " (en textos o listas de datos, no en código que se ejecute, y no se ejecutó nada)")
+            partes.append("ojo: en el repositorio aparecen cosas típicas de malware (" + "; ".join(menciones[:3]) +
+                          "), pero solo en textos o listas de datos, no en código que se ejecute, y no se ejecutó nada")
+        detalle = "; ".join(partes)
         comun.informe(
-            f"Cacé «{tema}»: {donde}. {'; '.join(partes).capitalize()}. "
+            f"Cacé «{tema}»: {donde}. {detalle[:1].upper() + detalle[1:]}. "
             f"No me la quedo sin tu permiso: di «absorbe presa {id_p}» o «descarta presa {id_p}».",
             importante=True, origen="depredador")
         return True, f"presa {id_p} esperando tu permiso"
     aplicado, que = _aplicar(nombre, codigo, tema)
     if not aplicado:
-        return None
+        return False, que
     _registrar(nombre, tema, repo, permisos, item_id)
     _nueva_presa(tema=tema, repo=repo["full_name"], url=repo.get("html_url"), licencia=lic,
                  estado="absorbida", nombre=nombre, fuente=fuente)
@@ -1301,14 +1594,19 @@ def cazar(tema, item_id=None, manual=False, avisar=print, por_orden=False):
         return False, "ya estoy cazando otra cosa"
     try:
         e = _estado()
-        if not manual and not por_orden and _cazas_hoy() >= _maximo_por_dia():
+        sola = not manual and not por_orden
+        if sola and _cazas_solas_hoy() >= _maximo_por_dia():
             return False, "ya cacé lo de hoy"
         if not _hay_internet():
             return False, "no tengo internet"
         clave = comun.norm(tema)
-        e["intentos"][clave] = int(e["intentos"].get(clave, 0)) + 1
-        e["cazas_por_dia"][comun.hoy()] = _cazas_hoy() + 1
-        _guardar(e)
+        with _lock_estado:
+            e = _estado()
+            e["intentos"][clave] = int(e["intentos"].get(clave, 0)) + 1
+            e["cazas_por_dia"][comun.hoy()] = int(e["cazas_por_dia"].get(comun.hoy(), 0)) + 1
+            if sola:
+                e["auto_por_dia"][comun.hoy()] = int(e["auto_por_dia"].get(comun.hoy(), 0)) + 1
+            _guardar(e)
 
         _ctx.instalar = bool(manual)         # solo en «caza <tema>» a mano puede instalar librerías
         consultas = busquedas_para(tema)
@@ -1334,6 +1632,7 @@ def cazar(tema, item_id=None, manual=False, avisar=print, por_orden=False):
                 continue
             if not carpeta:
                 motivos.append(f"{repo['full_name']}: no tenía código")
+                _soltar(tema, repo, "no tenía código", fuente)
                 continue
             try:
                 if repo.get("licencia_por_archivo"):
@@ -1342,15 +1641,16 @@ def cazar(tema, item_id=None, manual=False, avisar=print, por_orden=False):
                     if detectada not in LICENCIAS_LIBRES:
                         quedo = f"licencia {detectada or 'no encontrada'}"
                         motivos.append(f"{repo['full_name']}: {quedo}")
-                        _nueva_presa(tema=tema, repo=repo["full_name"], url=repo.get("html_url"), estado="soltada",
-                                     motivo=quedo, fuente=fuente)
+                        _soltar(tema, repo, quedo, fuente)
                         continue
                     repo["license"] = {"spdx_id": detectada.upper()}
                 revision = cuarentena.escanear(carpeta)
                 if revision["veredicto"] == "peligroso":
-                    e = _estado()
-                    e["lista_negra"].append(repo["full_name"])
-                    _guardar(e)
+                    with _lock_estado:
+                        e = _estado()
+                        if repo["full_name"] not in e["lista_negra"]:
+                            e["lista_negra"].append(repo["full_name"])
+                        _guardar(e)
                     razones = "; ".join(h[2] for h in revision["hallazgos"][:3])
                     _nueva_presa(tema=tema, repo=repo["full_name"], url=repo.get("html_url"), estado="peligrosa",
                                  motivo=razones, fuente=fuente)
@@ -1360,8 +1660,7 @@ def cazar(tema, item_id=None, manual=False, avisar=print, por_orden=False):
                     continue
                 if revision["veredicto"] == "sospechoso":
                     motivos.append(f"{repo['full_name']}: sospechoso ({revision['hallazgos'][0][2]})")
-                    _nueva_presa(tema=tema, repo=repo["full_name"], url=repo.get("html_url"), estado="soltada",
-                                 motivo="sospechosa", fuente=fuente)
+                    _soltar(tema, repo, f"sospechosa ({revision['hallazgos'][0][2]})", fuente)
                     continue
                 menciones = sorted({por_que for _, por_que in revision.get("menciones", [])})
                 avisar("Escaneo limpio." + (" Solo menciona cosas de malware en textos o listas (no en código que "
@@ -1371,6 +1670,8 @@ def cazar(tema, item_id=None, manual=False, avisar=print, por_orden=False):
                 cuarentena.vaciar(carpeta)
             if not codigo:
                 motivos.append(f"{repo['full_name']}: {permisos}")
+                if permisos != "el modelo no respondió":           # si el modelo no contestó, la presa no tiene la culpa
+                    _soltar(tema, repo, str(permisos), fuente)
                 continue
             ok, por_que = cuarentena.revisar_habilidad(codigo, permisos)
             if ok:
@@ -1378,10 +1679,10 @@ def cazar(tema, item_id=None, manual=False, avisar=print, por_orden=False):
             if not ok:
                 motivos.append(f"{repo['full_name']}: {por_que}")
                 continue
-            cierre = _cerrar_caza(tema, repo, codigo, permisos, menciones, item_id, fuente)
-            if cierre:
-                return cierre
-            motivos.append(f"{repo['full_name']}: no se pudo instalar")
+            ok, por_que = _cerrar_caza(tema, repo, codigo, permisos, menciones, item_id, fuente)
+            if ok:
+                return True, por_que
+            motivos.append(f"{repo['full_name']}: no se pudo instalar ({por_que})")
             continue
         # Plan B: ninguna presa sirvió. Lo básico (comprimir, extraer texto...) lo escribe ella con la librería estándar.
         avisar("Ninguna presa me sirvió; pruebo a escribirla yo sola con lo que ya trae Python...")
@@ -1392,16 +1693,17 @@ def cazar(tema, item_id=None, manual=False, avisar=print, por_orden=False):
                 ok, por_que, _ = analista.analizar_habilidad(codigo)
             if ok:
                 repo = {"full_name": "escrita por Arché (sin presa)", "html_url": "", "license": None, "sin_presa": True}
-                cierre = _cerrar_caza(tema, repo, codigo, permisos, [], item_id, "arche")
-                if cierre:
-                    return cierre
-                por_que = "no se pudo instalar"
+                ok, por_que = _cerrar_caza(tema, repo, codigo, permisos, [], item_id, "arche")
+                if ok:
+                    return True, por_que
+                por_que = f"no se pudo instalar ({por_que})"
             motivos.append(f"escribirla yo sola: {por_que}")
         else:
             motivos.append(f"escribirla yo sola: {permisos}")
         if sin_presas:
             return False, sin_presas + f". Además, {motivos[-1]}"
-        return False, "ninguna presa sirvió: " + " | ".join(motivos[:4])
+        vistos = motivos[:4] + ([motivos[-1]] if len(motivos) > 4 else [])   # el del Plan B siempre se ve
+        return False, "ninguna presa sirvió: " + " | ".join(vistos)
     finally:
         _ctx.instalar = False
         _lock_caza.release()
@@ -1409,8 +1711,12 @@ def cazar(tema, item_id=None, manual=False, avisar=print, por_orden=False):
 
 def absorber_pendiente(id_presa):
     p = _presa(id_presa)
-    if not p or p.get("estado") != "pendiente_permiso":
-        return False, "no tengo esa presa esperando permiso"
+    if not p:
+        return False, f"no tengo ninguna presa {id_presa}"
+    if p.get("estado") == "absorbida":
+        return False, "esa presa ya es una habilidad mía"
+    if p.get("estado") != "pendiente_permiso" or not p.get("codigo"):
+        return False, f"la presa {id_presa} no está esperando permiso (está {_ESTADOS.get(p.get('estado'), p.get('estado'))})"
     ok, por_que = cuarentena.revisar_habilidad(p["codigo"], tuple(p.get("permisos", ())))
     if not ok:
         return False, por_que
@@ -1420,6 +1726,24 @@ def absorber_pendiente(id_presa):
     _registrar(p["nombre"], p["tema"], {"html_url": p.get("url", "")}, p.get("permisos", ()), p.get("item_no_se"))
     _actualizar_presa(id_presa, estado="absorbida", codigo="")
     return True, "absorbida"
+
+
+def descartar_pendiente(id_presa):
+    """Descarta una presa que esperaba permiso (su código se borra y ese repo no se vuelve a ofrecer para ese tema)."""
+    p = _presa(id_presa)
+    if not p:
+        return False, f"no tengo ninguna presa {id_presa}"
+    if p.get("estado") == "absorbida":
+        return False, ("esa presa ya es una habilidad mía; si falla, dime «la habilidad falló» y el núcleo la baja "
+                       "de nivel o la descarta")
+    if p.get("estado") != "pendiente_permiso":
+        return False, f"la presa {id_presa} no está esperando permiso (está {_ESTADOS.get(p.get('estado'), p.get('estado'))})"
+    _actualizar_presa(id_presa, estado="descartada", codigo="")
+    return True, "descartada"
+
+
+_ESTADOS = {"pendiente_permiso": "esperando tu permiso", "absorbida": "absorbida", "descartada": "descartada",
+            "soltada": "soltada", "peligrosa": "peligrosa (lista negra)", "falsa_alarma": "falsa alarma"}
 
 
 # ------------------------------------------------------------------
@@ -1437,14 +1761,15 @@ def objetivo_siguiente():
     candidatos = [i for i in lista if i.get("tipo") == "tarea"
                   and (i.get("estado") in ("habilidad_fallida", "habilidad_insegura")
                        or (i.get("estado") == "pendiente" and int(i.get("veces", 0)) >= 3))
-                  and int(intentos.get(comun.norm(i.get("tema", "")), 0)) < INTENTOS_POR_TEMA]
+                  and int(intentos.get(comun.norm(_tema_de_orden(i.get("tema", "")) or i.get("tema", "")), 0))
+                  < INTENTOS_POR_TEMA]
     candidatos.sort(key=lambda i: -int(i.get("veces", 0)))
     return candidatos[0] if candidatos else None
 
 
 def revisar():
     e = _estado()
-    if not e["activo"] or _cazas_hoy() >= _maximo_por_dia() or _lock_caza.locked():
+    if not e["activo"] or _cazas_solas_hoy() >= _maximo_por_dia() or _lock_caza.locked():
         return
     try:
         from core.nucleo import ritmo
@@ -1552,8 +1877,24 @@ def manejar(comando):
         if not e["presas"]:
             comun.msg("Todavía no he cazado nada. Di «caza <lo que quieres que aprenda>».")
             return True
-        lineas = [f"  {p['id']}. [{p.get('estado')}] {p.get('tema')} ← {p.get('repo')}" for p in e["presas"][-12:]]
-        comun.msg(f"Depredador {'activo' if e['activo'] else 'apagado'} — cacé {_cazas_hoy()} hoy.\n" + "\n".join(lineas))
+        def linea(p):
+            extra = ""
+            if p.get("estado") == "pendiente_permiso" and p.get("permisos"):
+                extra = " — necesita " + ", ".join(p["permisos"])
+            elif p.get("motivo"):
+                extra = f" — {str(p['motivo'])[:70]}"
+            return (f"  {p.get('id')}. [{_ESTADOS.get(p.get('estado'), p.get('estado'))}] {p.get('tema')} "
+                    f"← {p.get('repo')}{extra}")
+        pendientes = [p for p in e["presas"] if p.get("estado") == "pendiente_permiso"]
+        recientes = [p for p in e["presas"][-12:] if p.get("estado") != "pendiente_permiso"]
+        texto = (f"Depredador {'activo' if e['activo'] else 'apagado'} — hoy cacé {_cazas_hoy()} "
+                 f"({_cazas_solas_hoy()} sola; cazo sola hasta {_maximo_por_dia()} al día).")
+        if pendientes:
+            texto += ("\nEsperando tu permiso («absorbe presa N» / «descarta presa N»):\n"
+                      + "\n".join(linea(p) for p in pendientes))
+        if recientes:
+            texto += "\nLo último:\n" + "\n".join(linea(p) for p in recientes)
+        comun.msg(texto)
         return True
     m = _R_ABSORBE.match(c)
     if m:
@@ -1562,8 +1903,8 @@ def manejar(comando):
         return True
     m = _R_DESCARTA.match(c)
     if m:
-        _actualizar_presa(int(m.group(1)), estado="descartada", codigo="")
-        comun.msg("Presa descartada.")
+        ok, por_que = descartar_pendiente(int(m.group(1)))
+        comun.msg("Presa descartada. No te la vuelvo a ofrecer para eso." if ok else f"No la descarté: {por_que}.")
         return True
     m = _R_CAZA.match(c)
     if m:

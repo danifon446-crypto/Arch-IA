@@ -790,6 +790,8 @@ def la_caza_a_mano_activa_la_instalacion_y_la_automatica_no():
     try:
         _estado_limpio()
         p.poner(depredador, "_hay_internet", lambda: True)
+        p.poner(comun, "pensar", lambda *a, **k: "")                      # sin modelo de verdad (se quedaba colgada)
+        p.poner(depredador, "digerir_sin_presa", lambda tema: (None, "sin plan B en esta prueba"))
         p.poner(depredador, "buscar_presas", lambda t, ln=(): vistos.append(depredador._instalar_ahora()) or [])
         depredador.cazar("convertir temperatura", manual=True, avisar=lambda t: None)
         _estado_limpio()                     # la caza automática tiene tope diario
@@ -873,10 +875,11 @@ def las_ayudas_arreglan_tildes_rotas_y_descartan_avisos_de_librerias():
 
 
 @prueba
-def con_guardia_da_las_ayudas_a_toda_habilidad_con_archivos_y_la_guardia_solo_a_escribir():
+def con_guardia_da_las_ayudas_y_la_guardia_a_toda_habilidad_con_archivos():
     lee = "# NECESITA: archivos\n" + HABILIDAD_BUENA
     final = depredador.con_guardia(lee)
-    assert depredador._MARCA_AYUDAS in final and depredador._MARCA_GUARDIA not in final
+    assert depredador._MARCA_AYUDAS in final and depredador._MARCA_GUARDIA in final      # su probar() también escribe
+    assert depredador.con_guardia(HABILIDAD_BUENA) == HABILIDAD_BUENA                    # sin archivos: nada
     assert depredador.con_guardia(final) == final
     escribe = depredador.con_guardia(HABILIDAD_ESCRIBE)
     assert depredador._MARCA_AYUDAS in escribe and depredador._MARCA_GUARDIA in escribe
@@ -1130,6 +1133,235 @@ def el_plan_b_termina_aunque_el_modelo_siga_poniendo_makedirs_en_cada_intento():
     finally:
         p.quitar()
         _estado_limpio()
+
+
+@prueba
+def entiende_verbos_conjugados_errores_de_dedo_y_formatos():
+    t = depredador.traducir_tema
+    assert t("comprime la carpeta en un zip") == "compress folder zip", t("comprime la carpeta en un zip")
+    assert t("covertir de pdf a txt") == "convert pdf txt", t("covertir de pdf a txt")
+    assert t("convierte imagenes a pdf") == "convert images pdf"
+    assert t("extrae el texto de un pdf") == "extract text pdf"
+    assert t("conviertelo a mp3") == "convert mp3"
+    assert t("une estos pdf") == "merge pdf"
+    # «comprime la carpeta en un zip» ya tiene de qué tratar: un repo de dropbox no pasa, uno de zip sí
+    assert depredador.conceptos_del_tema("comprime la carpeta en un zip")
+    assert not depredador.encaja_con_tema({"full_name": "a/dropbox_download", "description": "download from dropbox"},
+                                          "comprime la carpeta en un zip")
+    assert depredador.encaja_con_tema({"full_name": "a/zip-folder", "description": "Zip a directory"},
+                                      "comprime la carpeta en un zip")
+    # «pdf a txt» exige los dos: un repo solo de pdf a word no sirve
+    assert not depredador.encaja_con_tema({"full_name": "a/pdf2docx", "description": "pdf to word"}, "covertir de pdf a txt")
+    assert depredador.encaja_con_tema({"full_name": "a/pdftotext", "description": "pdf to plain text"}, "covertir de pdf a txt")
+
+
+@prueba
+def no_vuelve_a_bajar_una_presa_que_ya_solto():
+    p = Parche()
+    try:
+        _estado_limpio()
+        archivos = {"piezo/temp.py": "def c_a_f(c):\n    return c * 9 / 5 + 32\n"}       # sin LICENSE
+        bajadas = []
+        informes, aplicados = _preparar_caza(p, {"dev/piezo": _zip(archivos)}, {"codeberg"})
+        get_original = depredador._get
+        p.poner(depredador, "_get", lambda url, binario=False, **k: (bajadas.append(url) if binario else None,
+                                                                    get_original(url, binario, **k))[1])
+        ok, que = depredador.cazar("convertir temperatura", manual=True, avisar=lambda t: None)
+        assert not ok and len(bajadas) == 1, (que, bajadas)
+        # segunda caza, y con otro tema: la licencia no cambia, así que ni se busca ni se baja otra vez
+        ok, que = depredador.cazar("convertir temperatura", manual=True, avisar=lambda t: None)
+        ok2, _ = depredador.cazar("temperatura en kelvin", manual=True, avisar=lambda t: None)
+        assert not ok and not ok2 and len(bajadas) == 1, bajadas
+        assert "no encontré presas" in que, que
+        # pasado el tiempo se le da otra oportunidad (el repo pudo agregar su LICENSE)
+        e = depredador._estado()
+        for presa in e["presas"]:
+            presa["cuando"] = (datetime.now() - timedelta(days=depredador.DIAS_SIN_REPETIR_PRESA + 1)).strftime(
+                "%Y-%m-%d %H:%M:%S")
+        depredador._guardar(e)
+        depredador.cazar("convertir temperatura", manual=True, avisar=lambda t: None)
+        assert len(bajadas) == 2, bajadas
+        # lo que se soltó por no servir PARA ESE TEMA sí se vuelve a mirar para otro tema
+        presas = [{"repo": "x/conv", "estado": "soltada", "tema": "pdf a word", "motivo": "su código no sirve para esa tarea",
+                   "cuando": comun.ahora_txt()}]
+        assert depredador.ya_rechazada("x/conv", "pdf a word", presas)
+        assert not depredador.ya_rechazada("x/conv", "imagen a pdf", presas)
+    finally:
+        p.quitar()
+        _estado_limpio()
+
+
+@prueba
+def las_cazas_pedidas_no_gastan_el_cupo_de_las_que_hace_sola():
+    p = Parche()
+    try:
+        _estado_limpio()
+        informes, aplicados = _preparar_caza(p, {}, set())
+        p.poner(depredador, "_maximo_por_dia", lambda: 1)
+        depredador.cazar("convertir temperatura", manual=True, avisar=lambda t: None)
+        depredador.cazar("comprime la carpeta en un zip", por_orden=True, avisar=lambda t: None)
+        assert depredador._cazas_hoy() == 2 and depredador._cazas_solas_hoy() == 0
+        ok, que = depredador.cazar("convertir unidades", avisar=lambda t: None)        # la sola: todavía puede
+        assert que != "ya cacé lo de hoy" and depredador._cazas_solas_hoy() == 1, que
+        ok, que = depredador.cazar("otra cosa distinta", avisar=lambda t: None)
+        assert not ok and que == "ya cacé lo de hoy", que
+    finally:
+        p.quitar()
+        _estado_limpio()
+
+
+@prueba
+def absorber_y_descartar_dicen_la_verdad():
+    p = Parche()
+    try:
+        _estado_limpio()
+        mensajes = []
+        p.poner(comun, "msg", lambda t, **k: mensajes.append(t))
+        assert depredador.descartar_pendiente(99) == (False, "no tengo ninguna presa 99")
+        assert not depredador.absorber_pendiente(99)[0]
+        id_ok = depredador._nueva_presa(tema="t", repo="a/b", estado="absorbida", nombre="presa_t")
+        id_pend = depredador._nueva_presa(tema="pdf a word", repo="a/c", estado="pendiente_permiso", codigo="x",
+                                          permisos=["archivos"])
+        ok, por_que = depredador.descartar_pendiente(id_ok)
+        assert not ok and "ya es una habilidad" in por_que
+        assert depredador._presa(id_ok)["estado"] == "absorbida"            # no se marca descartada algo instalado
+        assert not depredador.absorber_pendiente(id_ok)[0]
+        # «presas» muestra primero lo que espera permiso, con lo que necesita
+        assert depredador.manejar("presas")
+        assert "Esperando tu permiso" in mensajes[-1] and "necesita archivos" in mensajes[-1], mensajes[-1]
+        assert depredador.manejar(f"descarta presa {id_pend}")
+        assert "descartada" in mensajes[-1].lower() and depredador._presa(id_pend)["estado"] == "descartada"
+        assert depredador.ya_rechazada("a/c", "pdf a word")                 # no se vuelve a ofrecer para lo mismo
+        assert depredador.manejar("descarta presa 4242") and "No la descarté" in mensajes[-1]
+    finally:
+        p.quitar()
+        _estado_limpio()
+
+
+@prueba
+def los_avisos_se_leen_bien():
+    assert depredador._enumerar(["leer archivos", "crear archivos nuevos (solo en Database/convertidos)"]) == \
+        "leer archivos y crear archivos nuevos (solo en Database/convertidos)"
+    assert depredador._enumerar(["leer archivos", "internet"]) == "leer archivos e internet"
+    assert depredador._enumerar(["a", "b", "c"]) == "a, b y c"
+    p = Parche()
+    try:
+        _estado_limpio()
+        informes = []
+        p.poner(comun, "informe", lambda t, **k: informes.append(t))
+        repo = _repo_github("dev/conv")
+        depredador._cerrar_caza("pdf a word", repo, HABILIDAD_BUENA, ("archivos", "escribir"), [], None, "github")
+        assert "Database/convertidos" in informes[-1] and " e crear" not in informes[-1], informes[-1]
+        assert "Para funcionar necesita" in informes[-1], informes[-1]
+    finally:
+        p.quitar()
+        _estado_limpio()
+
+
+@prueba
+def una_libreria_grande_y_legitima_no_se_confunde_con_malware():
+    # 12 archivos que usan subprocess y os.system (algo normal en una librería): suman mucho, pero repartido
+    archivos = {f"lib/m{i}.py": "import subprocess, os\ndef f(c):\n    os.system(c)\n" for i in range(12)}
+    r = _escanear(archivos)
+    assert r["puntos"] >= 30 and r["veredicto"] == "sospechoso", r["veredicto"]
+    # pero UN archivo que junta de todo sí es peligroso
+    malo = ("import subprocess, socket, ctypes, winreg, ftplib\nimport os\n"
+            "def f(c, d):\n    os.system(c)\n    os.popen(c)\n    exec(d)\n    eval(d)\n")
+    assert _escanear({"m/x.py": malo})["veredicto"] == "peligroso"
+
+
+@prueba
+def arche_revisa_el_uso_de_toda_habilidad_nueva_sea_cual_sea_el_tema():
+    base = ('# NECESITA: archivos, escribir\nimport os\nPALABRAS = {palabras}\nDESCRIPCION = "x"\n'
+            'def ejecutar(texto):\n{cuerpo}\n'
+            'def probar():\n    assert True\n    assert True\n    assert True\n')
+    mira = ("    carpeta = _carpeta_de(texto)\n    if not carpeta or not os.path.isdir(carpeta):\n        return None\n")
+    buena = base.format(palabras='["duplicados", "repetidos"]',
+                        cuerpo=mira + "    return 'Encontré 1 grupo de duplicados en ' + carpeta")
+    tema = "busca los archivos duplicados en una carpeta"
+    assert depredador._problema_de_uso(buena, tema) == ""
+    # 1. Arché nunca la llamaría: sus palabras no son las de la orden
+    nunca = buena.replace('["duplicados", "repetidos"]', '["deduplicar"]')
+    assert "nunca la llamaría" in depredador._problema_de_uso(nunca, tema)
+    # 2. contesta cualquier orden (procesa la frase entera)
+    todo = base.format(palabras='["duplicados"]', cuerpo="    return 'Hecho: ' + texto")
+    assert "no es para ella" in depredador._problema_de_uso(todo, tema)
+    # 3. responde JSON en vez de frases (solo se ve cuando trabaja con archivos de verdad)
+    json_ = base.format(palabras='["duplicados"]', cuerpo=mira + "    return '[[\"a.txt\", \"b.txt\"]]'")
+    assert "JSON" in depredador._problema_de_uso(json_, tema)
+    # y Arché ya encuentra habilidades por palabras cortas o frases en PALABRAS
+    assert {"qr", "codigo"} <= evo._claves_de("código qr")
+    assert "qr" in evo._claves_de("genera un qr de https://x.com") and "mi" not in evo._claves_de("mi qr")
+
+
+@prueba
+def los_conceptos_cortos_como_qr_cuentan_y_codigo_no_es_un_concepto():
+    tema = "genera un codigo qr con un texto o enlace"
+    assert [c for c, _ in depredador.conceptos_del_tema(tema)] == ["qr"]
+    assert depredador.encaja_con_tema({"full_name": "lincolnloop/python-qrcode",
+                                       "description": "Python QR Code image generator"}, tema)
+    assert not depredador.encaja_con_tema({"full_name": "x/code-formatter", "description": "format source code"}, tema)
+    assert depredador.trata_del_tema({"full_name": "lincolnloop/python-qrcode", "description": "QR Code generator"},
+                                     "code qr")
+    assert depredador.encaja_con_tema({"full_name": "x/zip7", "description": "7z archives"}, "comprime en 7z")
+
+
+@prueba
+def los_descuidos_tipicos_del_modelo_se_corrigen_solos():
+    # olvidó «import os»: se agrega después de la línea # NECESITA
+    c = "# NECESITA: archivos\ndef ejecutar(texto):\n    return os.path.basename(texto)\n"
+    arreglado = depredador._con_imports_que_faltan(c)
+    assert arreglado.splitlines()[:2] == ["# NECESITA: archivos", "import os"], arreglado
+    assert depredador._permisos_de(arreglado) == ("archivos",)
+    assert depredador._con_imports_que_faltan("import os\n" + c) == "import os\n" + c       # ya estaba: nada
+    assert depredador._con_imports_que_faltan("def f(os):\n    return os.x\n") == "def f(os):\n    return os.x\n"
+    # llamó _ruta_ajena(texto) sin extensiones: ya no revienta
+    a = _ayudas()
+    assert a["_ruta_ajena"](r"convierte C:\datos\x.csv") is False
+    assert a["_ruta_ajena"](r"convierte C:\datos\x.png", ".csv") is True
+    # el código ajeno con «\[» no ensucia la consola al escanearlo
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        cuarentena._escanear_python('x = "\\["\n', "a.py")
+        cuarentena.texto_ejecutable('x = "\\["\n')
+
+
+@prueba
+def probar_puede_armar_carpetas_de_prueba_pero_ejecutar_no():
+    base = ('# NECESITA: archivos, escribir\nimport os, tempfile\nPALABRAS = ["comprimir"]\nDESCRIPCION = "x"\n'
+            'def ejecutar(texto):\n{e}    return None\n'
+            'def probar():\n    d = tempfile.mkdtemp()\n    os.makedirs(os.path.join(d, "sub"))\n'
+            '    os.rmdir(os.path.join(d, "sub"))\n    assert True\n')
+    assert cuarentena.revisar_habilidad(base.format(e=""), ("archivos", "escribir")) == (True, "ok")
+    # en ejecutar() sigue prohibido
+    ok, por_que = cuarentena.revisar_habilidad(base.format(e="    os.makedirs('x')\n"), ("archivos", "escribir"))
+    assert not ok and "makedirs" in por_que, por_que
+    # una que solo LEE (busca duplicados) también arma sus archivos de prueba en probar()...
+    lee = base.replace("# NECESITA: archivos, escribir", "# NECESITA: archivos").replace(
+        "    assert True\n", "    with open(os.path.join(d, 'a.txt'), 'w') as f:\n        f.write('x')\n"
+        "    os.remove(os.path.join(d, 'a.txt'))\n    assert True\n")
+    assert cuarentena.revisar_habilidad(lee.format(e=""), ("archivos",)) == (True, "ok")
+    # ...pero en ejecutar() no puede escribir nada
+    ok, por_que = cuarentena.revisar_habilidad(lee.format(e="    open('x.txt', 'w')\n"), ("archivos",))
+    assert not ok, por_que
+    # y sin permiso de archivos, ni en probar()
+    ok, por_que = cuarentena.revisar_habilidad(base.format(e="").replace("# NECESITA: archivos, escribir\n", ""), ())
+    assert not ok, por_que
+    # y en ejecución la guardia solo deja crear carpetas en la temporal
+    codigo = depredador.con_guardia(base.format(e="") + "\ndef crear_fuera(r):\n    os.mkdir(r)\n")
+    d = tempfile.mkdtemp()
+    try:
+        with open(os.path.join(d, "hab.py"), "w", encoding="utf-8") as f:
+            f.write(codigo)
+        r = subprocess.run([sys.executable, "-c", "import hab; hab.probar()\n"
+                            "fuera = hab._envolver_arche(hab.crear_fuera)\n"
+                            "try:\n    fuera(r'C:/arche_no_deberia_existir')\nexcept PermissionError:\n    print('bloqueado')\n"],
+                           cwd=d, capture_output=True, text=True, timeout=60)
+        assert "bloqueado" in r.stdout, (r.stdout, r.stderr)
+        assert not os.path.exists("C:/arche_no_deberia_existir")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 

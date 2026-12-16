@@ -44,6 +44,7 @@ El estado se guarda con core/guardado.py (atomico, con copia .bak), no se pierde
 Lo que toca el sistema esta en funciones "_" para poder probarlo sin Windows ni internet.
 """
 
+import json
 import os
 import re
 import threading
@@ -362,11 +363,13 @@ def _rendir_examen():
 
 
 def _entrenar_rapido():
-    """Entrenamiento rapido de las redes; con la nube conectada, ella genera los ejemplos (mejores y sin cargar a Ollama)."""
+    """Entrenamiento de las redes donde mas fallan; con la nube conectada, ella genera los ejemplos (mejores y sin
+    cargar a Ollama)."""
     from core.IA import entrenador_masivo
     entrenador_masivo.PERMITIR_NUBE = bool(_nube_lista())
     try:
-        r = entrenador_masivo.entrenar_rapido(por_intencion=3, detener_evento=_detener, silencioso=True) or {}
+        # solo las intenciones flojas, con frases de contraste (ver entrenador_masivo.entrenar_enfocado)
+        r = entrenador_masivo.entrenar_enfocado(por_intencion=6, detener_evento=_detener, silencioso=True) or {}
     finally:
         entrenador_masivo.PERMITIR_NUBE = False
     return int(r.get("aceptadas", 0))
@@ -720,8 +723,32 @@ def tarea_codigo():
     return f"revisé mi código y encontré {total} cosa(s) por mirar ({detalle}). No toqué nada: dime 'revisate' cuando quieras arreglarlas."
 
 
+PENDIENTES_PARA_REENTRENAR = 30   # ejemplos nuevos sin entrenar a partir de los cuales el piloto reentrena
+
+
+def _ejemplos_sin_entrenar():
+    try:
+        from core.IA import aprendizaje
+        with open(aprendizaje.ARCHIVO_META, "r", encoding="utf-8") as f:
+            return int(json.load(f).get("pendientes", 0))
+    except (OSError, ValueError, ImportError):
+        return 0
+
+
+def _reentrenar_redes():
+    from core.IA import aprendizaje
+    aprendizaje.reentrenar_ahora()
+
+
 def tarea_redes():
     partes = []
+    # Importar ejemplos, la interfaz (con "reentrenar: con el botón") o la memoria en la nube agregan
+    # ejemplos SIN reentrenar, y podían quedar cientos esperando. Si se juntaron muchos, el piloto
+    # reentrena (cada red solo se reemplaza si la nueva no es peor).
+    pendientes = _ejemplos_sin_entrenar()
+    if pendientes >= PENDIENTES_PARA_REENTRENAR and not _detener.is_set():
+        _reentrenar_redes()
+        partes.append(f"reentrené las redes con {pendientes} ejemplo(s) que esperaban")
     for _ in range(2):
         if _detener.is_set():
             break

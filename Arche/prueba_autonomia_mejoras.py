@@ -258,6 +258,101 @@ try:
         otra, _ = callado(autonomia.resumen_del_dia, lun, False)
         prueba("resumen: una vez al día", (len(lineas) >= 1, otra), (True, []))
 
+    # ------------------------------------------------ refuerzos de autonomia
+    print("7) autonomia: refuerzos")
+    autonomia.ARCHIVO = os.path.join(CARPETA, "autonomia3.json")
+    usos_semana = [f"2026-12-0{d}T09:00" for d in (1, 2, 3)]          # martes, miercoles, jueves
+
+    def con_habito(**extra):
+        h = {"cmd": "abre chrome", "usos": list(usos_semana), "rechazos": 0, "aprobado": False,
+             "sugerido": None, "ultima_auto": None}
+        h.update(extra)
+        autonomia._guardar({"habitos": {"abre chrome": h}})
+        autonomia._pendiente = None
+        autonomia._estado["ultimo_aviso"].clear()
+
+    lun9 = datetime.datetime(2026, 12, 7, 9, 0)
+    sab9 = datetime.datetime(2026, 12, 5, 9, 0)
+    with mock.patch.object(autonomia, "configuracion", Cfg):
+        Cfg.datos["autonomia"] = "avisos"
+
+        con_habito()
+        autonomia._guardar({"habitos": {"abre chrome": {"cmd": "abre chrome", "usos": usos_semana + ["basura", None]}}})
+        try:
+            callado(autonomia.revisar, lun9, {})
+            sin_caida = True
+        except Exception:
+            sin_caida = False
+        prueba("fechas dañadas: no tumban la revisión", sin_caida)
+
+        con_habito()
+        dicho, _ = callado(autonomia.revisar, lun9, {})
+        prueba("semana: un lunes sugiere lo que haces entre semana", any("abre chrome" in d for d in dicho))
+        con_habito()
+        dicho, _ = callado(autonomia.revisar, sab9, {})
+        prueba("finde: el sábado NO sugiere lo que solo haces entre semana", dicho, [])
+
+        con_habito()
+        noche = datetime.datetime(2026, 12, 7, 23, 30)
+        autonomia._guardar({"habitos": {"abre chrome": dict(cmd="abre chrome", usos=[f"2026-12-0{d}T23:30" for d in (1, 2, 3)])}})
+        dicho, _ = callado(autonomia.revisar, noche, {"memoria": 50})
+        prueba("silencio: de noche no sugiere hábitos", dicho, [])
+        dicho, _ = callado(autonomia.revisar, noche, {"bateria": 7.0, "cargando": False})
+        prueba("silencio: la batería crítica sí se avisa", any("crítica" in d for d in dicho))
+
+        con_habito()
+        prueba("no molestar: entiende 'por 2 horas'", autonomia.interpretar("no me molestes por 2 horas"), ("no_molestar", 120))
+        prueba("no molestar: entiende 'hasta mañana'", autonomia.interpretar("no me molestes hasta mañana"), ("no_molestar", "manana"))
+        with mock.patch.object(autonomia, "_ahora", lambda: lun9 - datetime.timedelta(minutes=5)):
+            callado(autonomia.manejar, "no me molestes")
+        dicho, _ = callado(autonomia.revisar, lun9, {})
+        prueba("no molestar: mientras dura no sugiere nada", dicho, [])
+        callado(autonomia.manejar, "ya puedes avisarme")
+        dicho, _ = callado(autonomia.revisar, lun9, {})
+        prueba("no molestar: 'ya puedes avisarme' lo quita", len(dicho), 1)
+
+        con_habito()
+        autonomia._pendiente = {"cmd": "libera memoria", "clave": "memoria", "tipo": "sensor",
+                                "hasta": lun9 + datetime.timedelta(minutes=5)}
+        dicho, _ = callado(autonomia.revisar, lun9, {})
+        prueba("pregunta abierta: no la pisa con otra", (dicho, autonomia._pendiente["clave"]), ([], "memoria"))
+
+        con_habito(ignoradas=2)
+        callado(autonomia.revisar, lun9, {})
+        callado(autonomia.revisar, lun9 + datetime.timedelta(minutes=11), {})      # caduca sin respuesta
+        dicho, _ = callado(autonomia.revisar, lun9 + datetime.timedelta(days=1), {})
+        prueba("ignoradas: tras 3 sin respuesta deja de sugerir",
+               (autonomia._cargar()["habitos"]["abre chrome"].get("ignoradas"), dicho), (3, []))
+
+        con_habito()
+        prueba("quitar: entiende 'deja de hacer abre chrome solo'",
+               autonomia.interpretar("deja de hacer abre chrome solo"), ("quitar_habito", "abre chrome"))
+        prueba("quitar: si no es un hábito, deja la frase a otro módulo", autonomia.interpretar("deja de hacer ruido"), None)
+        callado(autonomia.manejar, "ya no hagas abre chrome")
+        dicho, _ = callado(autonomia.revisar, lun9, {})
+        prueba("quitar: ya no lo sugiere", dicho, [])
+
+        prueba("horario: 'silencio de 22 a 8'", autonomia.interpretar("silencio de 22 a 8"), ("horario_silencio", (22, 8)))
+        callado(autonomia.manejar, "quita el horario de silencio")
+        con_habito()
+        autonomia._guardar({"habitos": {"abre chrome": dict(cmd="abre chrome", usos=[f"2026-12-0{d}T23:30" for d in (1, 2, 3)])},
+                            "silencio": None})
+        dicho, _ = callado(autonomia.revisar, noche, {})
+        prueba("horario: sin silencio, de noche también sugiere", len(dicho), 1)
+
+        # habito automatico que falla
+        Cfg.datos["autonomia"] = "proactiva"
+        with mock.patch.object(autonomia, "_ejecutar", lambda c: False):
+            for dia in range(2):
+                con_habito(aprobado=True, fallos_auto=dia)
+                callado(autonomia._hacer_habito, "abre chrome", "abre chrome")
+        h = autonomia._cargar()["habitos"]["abre chrome"]
+        prueba("fallos: tras 2 fallos seguidos deja de hacerlo solo", h["aprobado"], False)
+        reg = autonomia._cargar().get("registro") or []
+        prueba("registro: anota lo que intentó y que falló", any(r["que"] == "abre chrome" and not r["ok"] for r in reg))
+        _, salida = callado(autonomia.manejar, "que hiciste por tu cuenta")
+        prueba("registro: 'qué hiciste por tu cuenta' lo muestra", "no salió" in salida)
+
 finally:
     shutil.rmtree(CARPETA, ignore_errors=True)
 

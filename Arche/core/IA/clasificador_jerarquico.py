@@ -48,7 +48,7 @@ from core.IA.clasificador import (
     MIN_EJEMPLOS_POR_CLASE, MIN_CLASES, SCORE_MINIMO_UTILIZABLE,
     GRILLA_HIPERPARAMETROS, _hay_datos_suficientes, _vale_la_pena_reemplazar,
     USAR_TEXTO, VERSION_RASGOS, armar_entrada, fila_de, dimension_embedding_de,
-    version_de, _ajustar,
+    version_de, _ajustar, n_jobs_seguro, guardar_paquete,
 )
 
 BASE = os.path.dirname(__file__)
@@ -182,14 +182,13 @@ def _entrenar_una_red(X, y, archivo_destino, etiqueta, silencioso):
     n_folds = max(min(3, min(conteo.values())), 2)
 
     try:
-        # n_jobs=1 A PROPOSITO, no -1: el reentreno automático puede
-        # dispararse desde un hilo de fondo (examen automático,
-        # entrenamiento masivo, aprendizaje.aprender() al cruzar
-        # UMBRAL_REENTRENO) -- en Windows, lanzar procesos en paralelo
-        # desde un hilo que no es el principal puede colgarse en
-        # silencio, sin error ni aviso, para siempre.
+        # Todos los núcleos solo desde el hilo principal: el reentreno
+        # automático puede dispararse desde un hilo de fondo (examen
+        # automático, entrenamiento masivo, aprendizaje.aprender() al
+        # cruzar UMBRAL_REENTRENO) y en Windows lanzar procesos en
+        # paralelo desde ahí puede colgarse en silencio para siempre.
         modelo_nuevo, score_nuevo, hiperparametros_limpios, peso_lineal = _ajustar(
-            X, y_cod, n_folds, n_jobs=1
+            X, y_cod, n_folds, n_jobs=n_jobs_seguro()
         )
     except Exception as e:
         if not silencioso:
@@ -217,11 +216,11 @@ def _entrenar_una_red(X, y, archivo_destino, etiqueta, silencioso):
         "usa_texto": USAR_TEXTO,
         "rasgos_texto": VERSION_RASGOS,
         "votacion": peso_lineal > 0,
+        "peso_lineal": peso_lineal,
         "hiperparametros": hiperparametros_limpios,
         "clases": sorted(set(y.tolist())),
     }
-    with open(archivo_destino, "wb") as f:
-        pickle.dump({"modelo": modelo_nuevo, "metadata": metadata, "codificador": codificador}, f)
+    guardar_paquete(archivo_destino, modelo_nuevo, metadata, codificador)
 
     if not silencioso:
         print(f"Arché: [{etiqueta}] actualizado. Precisión: {score_nuevo:.0%} "

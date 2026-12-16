@@ -29,6 +29,7 @@ import os
 import re
 import shutil
 import subprocess
+import warnings
 import zipfile
 
 EXTENSIONES_TEXTO = {".py", ".md", ".txt", ".rst", ".toml", ".cfg", ".ini", ".json", ".yml", ".yaml", ".pth",
@@ -171,6 +172,13 @@ def detectar_licencia(carpeta):
     return encontradas[0] if encontradas else ""
 
 
+def _analizar(texto):
+    """ast.parse sin los SyntaxWarning del código ajeno («invalid escape sequence»): ensuciaban la consola."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return ast.parse(texto)
+
+
 def _nombre_llamada(nodo):
     f = nodo.func
     if isinstance(f, ast.Name):
@@ -186,7 +194,7 @@ def _escanear_python(texto, rel, ejecutable=None):
     ejecutable = texto if ejecutable is None else ejecutable
     hallazgos = []
     try:
-        arbol = ast.parse(texto)
+        arbol = _analizar(texto)
     except (SyntaxError, ValueError):
         return hallazgos
     importados = set()
@@ -277,7 +285,7 @@ def texto_ejecutable(texto):
     se ve en cómo las usa, no en que existan. Si el archivo no se puede analizar, se devuelve entero."""
     texto = texto.replace("\r\n", "\n").replace("\r", "\n")
     try:
-        arbol = ast.parse(texto)
+        arbol = _analizar(texto)
     except (SyntaxError, ValueError, RecursionError):
         return texto
     crudo = texto.encode("utf-8", "replace")
@@ -347,7 +355,14 @@ def escanear(carpeta, usar_defender=True):
         hallazgos.append((20, "(toda la carpeta)", "Windows Defender detectó una amenaza"))
     puntos = sum(p for p, _, _ in hallazgos)
     maximo = max((p for p, _, _ in hallazgos), default=0)
-    if maximo >= 10 or puntos >= 30:
+    por_archivo = {}
+    for p, archivo, _ in hallazgos:
+        por_archivo[archivo] = por_archivo.get(archivo, 0) + p
+    peor_archivo = max(por_archivo.values(), default=0)
+    # Peligroso = una señal fuerte (>= 10) o UN archivo que junta mucho (>= 20). Una librería grande y legítima junta
+    # puntos pequeños en decenas de archivos (usa subprocess aquí, socket allá): eso es sospechoso (se suelta igual,
+    # no se usa nada), pero no va a la lista negra ni se anuncia como malware.
+    if maximo >= 10 or peor_archivo >= 20:
         veredicto = "peligroso"
     elif puntos >= 12:
         veredicto = "sospechoso"
@@ -402,7 +417,20 @@ def revisar_habilidad(codigo, permisos=()):
     for p in permisos:
         imports_ok |= _PERMISOS.get(p, {}).get("imports", set())
         llamadas_ok |= _PERMISOS.get(p, {}).get("llamadas", set())
+    # Dentro de probar() una habilidad que maneja archivos puede armar y quitar sus archivos y carpetas DE PRUEBA (para
+    # probar «busca duplicados en esta carpeta» necesita una carpeta con archivos). En ejecución, la guardia del
+    # Depredador solo deja hacerlo en la carpeta temporal y en Database/convertidos. En ejecutar() sigue prohibido.
+    en_probar = set()
+    if "archivos" in permisos:
+        for f in arbol.body:
+            if isinstance(f, ast.FunctionDef) and f.name == "probar":
+                en_probar |= {id(n) for n in ast.walk(f)}
     for nodo in ast.walk(arbol):
+        if isinstance(nodo, ast.Call) and id(nodo) in en_probar and _nombre_llamada(nodo)[0] in (
+                "mkdir", "makedirs", "rmdir", "remove", "unlink", "write_text", "write_bytes"):
+            continue
+        if isinstance(nodo, ast.Call) and id(nodo) in en_probar and _nombre_llamada(nodo)[0] == "open":
+            continue                                  # archivos de prueba: la guardia los deja solo en la temporal
         if isinstance(nodo, (ast.Import, ast.ImportFrom)):
             nombres = [a.name for a in nodo.names] if isinstance(nodo, ast.Import) else [nodo.module or ""]
             for n in nombres:

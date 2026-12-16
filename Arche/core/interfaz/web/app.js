@@ -140,6 +140,7 @@ function aplicarPersonalizacion(a) {
     if (info.tipo === "lista") continue;
     const v = a[k];
     if (v === undefined) continue;
+    if (v === null) { html.removeAttribute("data-" + k); if (info.css) html.style.removeProperty(info.css); continue; }
     html.setAttribute("data-" + k, v === true ? "si" : v === false ? "no" : String(v));
     if (info.css) {
       if (v === "" || v === null) html.style.removeProperty(info.css);

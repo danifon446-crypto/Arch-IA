@@ -29,6 +29,7 @@ Resuelve tres problemas reales que aparecieron usándolo:
   entrenar_a_fondo()   Con Ollama, CON juez por lote (más lento, más limpio).
 """
 
+import random
 import time
 from datetime import datetime
 
@@ -78,6 +79,46 @@ def sembrar_catalogo(silencioso=False):
     return agregados
 
 
+def _sin_reentreno_automatico():
+    """aprender() reentrena TODAS las redes cada UMBRAL_REENTRENO ejemplos.
+    sembrar_catalogo() ya lo apagaba durante la carga, pero entrenar_rapido()
+    y entrenar_a_fondo() no: con 125 intenciones x 3 frases eran ~75
+    reentrenos completos (decenas de redes cada uno) en UNA pasada -- por eso
+    "corría toda la noche y casi no avanzaba". Ahora se apaga durante la
+    pasada y se reentrena UNA vez al final."""
+    from contextlib import contextmanager
+    from core.IA import aprendizaje
+
+    @contextmanager
+    def _ctx():
+        original = aprendizaje.UMBRAL_REENTRENO
+        aprendizaje.UMBRAL_REENTRENO = float("inf")
+        try:
+            yield
+        finally:
+            aprendizaje.UMBRAL_REENTRENO = original
+    return _ctx()
+
+
+def _filtrar(candidatas, entrada, resumen):
+    """Pasa las candidatas por el control de calidad (calidad_ejemplos.py):
+    fuera las que chocan con otra intención o repiten lo que ya sabe."""
+    try:
+        from core.IA import calidad_ejemplos
+        buenas, malas = calidad_ejemplos.filtrar(candidatas, entrada["id"])
+    except Exception:
+        return candidatas
+    resumen["descartadas"] = resumen.get("descartadas", 0) + len(malas)
+    return buenas
+
+
+def _entradas_a_entrenar(intenciones):
+    """Todas las del catálogo, o solo las pedidas (en ese orden)."""
+    if not intenciones:
+        return list(catalogo.ENTRADAS)
+    return [catalogo.POR_ID[i] for i in intenciones if i in catalogo.POR_ID]
+
+
 def _limpiar_lineas(texto):
     lineas = []
     for linea in (texto or "").strip().splitlines():
@@ -88,6 +129,16 @@ def _limpiar_lineas(texto):
     return lineas
 
 
+def _contraste(entrada):
+    """Si esta intención se confunde con otra, se lo dice al generador para
+    que pida frases que NO se parezcan a esa otra (ver entrenar_enfocado)."""
+    otra = catalogo.POR_ID.get(entrada.get("_contraste") or "")
+    if not otra:
+        return ""
+    return (f" OJO: Arché la confunde con otro pedido distinto, \"{otra['descripcion']}\"; "
+            f"las frases deben dejar CLARO que se pide lo primero y no lo segundo.")
+
+
 def _generar_frases_libres(entrada, cantidad):
     """Para intenciones SIN argumento: frases completas, listas para usar."""
     from core.IA.ollamaIA import conversar
@@ -96,8 +147,9 @@ def _generar_frases_libres(entrada, cantidad):
         f"Generá {cantidad} frases DISTINTAS y naturales en español, de las que "
         f"alguien le diría de verdad a un asistente virtual para pedirle esto: "
         f"\"{entrada['descripcion']}\". Variá el largo y el estilo (alguna corta, "
-        f"alguna más elaborada, alguna informal). Una por línea, sin numerar, sin "
-        f"comillas, sin explicación."
+        f"alguna más elaborada, alguna informal, alguna con un error de tipeo "
+        f"o sin tildes, como se escribe de verdad).{_contraste(entrada)} Una por "
+        f"línea, sin numerar, sin comillas, sin explicación."
     )
     respuesta = conversar(prompt, num_predict=350, temperature=0.9, permitir_nube=PERMITIR_NUBE)
     return _limpiar_lineas(respuesta)[:cantidad]
@@ -114,8 +166,8 @@ def _generar_plantillas(entrada, cantidad):
         f'Tomá esta plantilla de frase: "{plantilla_base}"\n\n'
         f"Generá {cantidad} formas DISTINTAS y naturales de decir lo mismo en "
         f'español, conservando el marcador "{{X}}" EXACTAMENTE IGUAL, tal cual, '
-        f"en el lugar que corresponda (nunca lo traduzcas ni lo cambies). Una por "
-        f"línea, sin numerar, sin comillas, sin explicación."
+        f"en el lugar que corresponda (nunca lo traduzcas ni lo cambies).{_contraste(entrada)} "
+        f"Una por línea, sin numerar, sin comillas, sin explicación."
     )
     respuesta = conversar(prompt, num_predict=300, temperature=0.9, permitir_nube=PERMITIR_NUBE)
     return [l for l in _limpiar_lineas(respuesta) if "{X}" in l][:cantidad]
@@ -131,7 +183,7 @@ def _candidatas_para(entrada, cantidad):
         plantillas = _generar_plantillas(entrada, max(2, cantidad // 3))
         candidatas = []
         for plantilla in plantillas:
-            for relleno in rellenos[:3]:
+            for relleno in random.sample(rellenos, min(3, len(rellenos))):
                 candidatas.append((plantilla.replace("{X}", relleno), relleno))
         return candidatas[:cantidad]
     return [(f, "") for f in _generar_frases_libres(entrada, cantidad)]
@@ -174,7 +226,8 @@ def _juez_filtra(candidatas, entrada):
     return [c for i, c in enumerate(candidatas) if (i + 1) in numeros]
 
 
-def entrenar_a_fondo(por_intencion=6, detener_evento=None, avisar_progreso=None, silencioso=False):
+def entrenar_a_fondo(por_intencion=6, detener_evento=None, avisar_progreso=None, silencioso=False,
+                     intenciones=None, reentrenar=True):
     """
     Pasada completa sobre el catálogo con control de calidad: por cada
     intención, genera candidatas y las filtra con el juez (UNA consulta
@@ -184,38 +237,43 @@ def entrenar_a_fondo(por_intencion=6, detener_evento=None, avisar_progreso=None,
     """
     from core.IA import aprendizaje
 
-    resumen = {"generadas": 0, "aceptadas": 0, "fallidas": [], "por_intencion": {}}
-    total = len(catalogo.ENTRADAS)
+    resumen = {"generadas": 0, "aceptadas": 0, "descartadas": 0, "fallidas": [], "por_intencion": {}}
+    entradas = _entradas_a_entrenar(intenciones)
+    total = len(entradas)
 
-    for i, entrada in enumerate(catalogo.ENTRADAS, start=1):
-        if detener_evento is not None and detener_evento.is_set():
-            if not silencioso:
-                print(f"Arché (entrenamiento): [{_ahora()}] detenido a pedido, en {i}/{total}.")
-            break
+    with _sin_reentreno_automatico():
+        for i, entrada in enumerate(entradas, start=1):
+            if detener_evento is not None and detener_evento.is_set():
+                if not silencioso:
+                    print(f"Arché (entrenamiento): [{_ahora()}] detenido a pedido, en {i}/{total}.")
+                break
 
-        try:
-            candidatas = _candidatas_para(entrada, por_intencion)
-            aceptadas = _juez_filtra(candidatas, entrada)
-            for frase, contenido in aceptadas:
-                aprendizaje.aprender(frase, entrada["id"], contenido, fuente="entrenamiento_masivo")
+            try:
+                candidatas = _candidatas_para(entrada, por_intencion)
+                aceptadas = _filtrar(_juez_filtra(candidatas, entrada), entrada, resumen)
+                for frase, contenido in aceptadas:
+                    aprendizaje.aprender(frase, entrada["id"], contenido, fuente="entrenamiento_masivo")
 
-            resumen["generadas"] += len(candidatas)
-            resumen["aceptadas"] += len(aceptadas)
-            resumen["por_intencion"][entrada["id"]] = len(aceptadas)
+                resumen["generadas"] += len(candidatas)
+                resumen["aceptadas"] += len(aceptadas)
+                resumen["por_intencion"][entrada["id"]] = len(aceptadas)
 
-            mensaje = f"[{_ahora()}] ({i}/{total}) '{entrada['id']}': {len(aceptadas)}/{len(candidatas)} aceptadas"
-            if avisar_progreso:
-                avisar_progreso(entrada["id"], len(aceptadas), len(candidatas))
-            elif not silencioso:
-                print(f"Arché (entrenamiento): {mensaje}")
+                mensaje = f"[{_ahora()}] ({i}/{total}) '{entrada['id']}': {len(aceptadas)}/{len(candidatas)} aceptadas"
+                if avisar_progreso:
+                    avisar_progreso(entrada["id"], len(aceptadas), len(candidatas))
+                elif not silencioso:
+                    print(f"Arché (entrenamiento): {mensaje}")
 
-        except Exception as e:
-            resumen["fallidas"].append(entrada["id"])
-            if not silencioso:
-                print(f"Arché (entrenamiento): [{_ahora()}] ({i}/{total}) '{entrada['id']}' falló "
-                      f"({type(e).__name__}: {e}) -- sigo con la próxima.")
+            except Exception as e:
+                resumen["fallidas"].append(entrada["id"])
+                if not silencioso:
+                    print(f"Arché (entrenamiento): [{_ahora()}] ({i}/{total}) '{entrada['id']}' falló "
+                          f"({type(e).__name__}: {e}) -- sigo con la próxima.")
 
-        time.sleep(PAUSA_ENTRE_INTENCIONES_SEG)
+            time.sleep(PAUSA_ENTRE_INTENCIONES_SEG)
+
+    if reentrenar and resumen["aceptadas"]:
+        aprendizaje.reentrenar_ahora()
 
     if not silencioso:
         print(f"Arché: Entrenamiento a fondo terminado -- {resumen['aceptadas']}/{resumen['generadas']} "
@@ -225,7 +283,8 @@ def entrenar_a_fondo(por_intencion=6, detener_evento=None, avisar_progreso=None,
     return resumen
 
 
-def entrenar_rapido(por_intencion=10, detener_evento=None, avisar_progreso=None, silencioso=False):
+def entrenar_rapido(por_intencion=10, detener_evento=None, avisar_progreso=None, silencioso=False,
+                    intenciones=None, reentrenar=True):
     """
     Camino RÁPIDO: sin juez, una sola consulta a Ollama por intención
     (la de generación, nada más). Pensado para juntar volumen rápido
@@ -234,44 +293,86 @@ def entrenar_rapido(por_intencion=10, detener_evento=None, avisar_progreso=None,
     """
     from core.IA import aprendizaje
 
-    resumen = {"generadas": 0, "aceptadas": 0, "fallidas": [], "por_intencion": {}}
-    total = len(catalogo.ENTRADAS)
+    resumen = {"generadas": 0, "aceptadas": 0, "descartadas": 0, "fallidas": [], "por_intencion": {}}
+    entradas = _entradas_a_entrenar(intenciones)
+    total = len(entradas)
 
-    for i, entrada in enumerate(catalogo.ENTRADAS, start=1):
-        if detener_evento is not None and detener_evento.is_set():
-            if not silencioso:
-                print(f"Arché (entrenamiento rápido): [{_ahora()}] detenido a pedido, en {i}/{total}.")
-            break
+    with _sin_reentreno_automatico():
+        for i, entrada in enumerate(entradas, start=1):
+            if detener_evento is not None and detener_evento.is_set():
+                if not silencioso:
+                    print(f"Arché (entrenamiento rápido): [{_ahora()}] detenido a pedido, en {i}/{total}.")
+                break
 
-        try:
-            candidatas = _candidatas_para(entrada, por_intencion)
-            for frase, contenido in candidatas:
-                aprendizaje.aprender(frase, entrada["id"], contenido, fuente="entrenamiento_rapido")
+            try:
+                generadas = _candidatas_para(entrada, por_intencion)
+                candidatas = _filtrar(generadas, entrada, resumen)
+                for frase, contenido in candidatas:
+                    aprendizaje.aprender(frase, entrada["id"], contenido, fuente="entrenamiento_rapido")
 
-            resumen["generadas"] += len(candidatas)
-            resumen["aceptadas"] += len(candidatas)
-            resumen["por_intencion"][entrada["id"]] = len(candidatas)
+                resumen["generadas"] += len(generadas)
+                resumen["aceptadas"] += len(candidatas)
+                resumen["por_intencion"][entrada["id"]] = len(candidatas)
 
-            mensaje = f"[{_ahora()}] ({i}/{total}) '{entrada['id']}': {len(candidatas)} agregadas"
-            if avisar_progreso:
-                avisar_progreso(entrada["id"], len(candidatas), len(candidatas))
-            elif not silencioso:
-                print(f"Arché (entrenamiento rápido): {mensaje}")
+                mensaje = f"[{_ahora()}] ({i}/{total}) '{entrada['id']}': {len(candidatas)}/{len(generadas)} agregadas"
+                if avisar_progreso:
+                    avisar_progreso(entrada["id"], len(candidatas), len(generadas))
+                elif not silencioso:
+                    print(f"Arché (entrenamiento rápido): {mensaje}")
 
-        except Exception as e:
-            resumen["fallidas"].append(entrada["id"])
-            if not silencioso:
-                print(f"Arché (entrenamiento rápido): [{_ahora()}] ({i}/{total}) '{entrada['id']}' falló "
-                      f"({type(e).__name__}: {e}) -- sigo con la próxima.")
+            except Exception as e:
+                resumen["fallidas"].append(entrada["id"])
+                if not silencioso:
+                    print(f"Arché (entrenamiento rápido): [{_ahora()}] ({i}/{total}) '{entrada['id']}' falló "
+                          f"({type(e).__name__}: {e}) -- sigo con la próxima.")
 
-        time.sleep(1)
+            time.sleep(1)
+
+    if reentrenar and resumen["aceptadas"]:
+        aprendizaje.reentrenar_ahora()
 
     if not silencioso:
-        print(f"Arché: Entrenamiento rápido terminado -- {resumen['aceptadas']} ejemplos nuevos, "
+        print(f"Arché: Entrenamiento rápido terminado -- {resumen['aceptadas']} ejemplos nuevos "
+              f"({resumen['descartadas']} descartados por chocar con otra intención o repetidos), "
               f"{len(resumen['fallidas'])} intención(es) fallaron"
               f"{': ' + ', '.join(resumen['fallidas']) if resumen['fallidas'] else ''}.")
 
     return resumen
+
+
+def entrenar_enfocado(maximo=15, por_intencion=6, detener_evento=None, avisar_progreso=None,
+                      silencioso=False, reentrenar=True):
+    """
+    Entrena SOLO donde hace falta: las intenciones con pocos ejemplos o que
+    más se confunden (calidad_ejemplos.intenciones_debiles), y a las que se
+    confunden les pide frases de CONTRASTE contra la intención con que se
+    mezclan. Con el mismo cupo de Groq rinde mucho más que repartir 3 frases
+    entre las ~125 intenciones (la mayoría ya se reconocen bien).
+    """
+    from core.IA import calidad_ejemplos
+    debiles = calidad_ejemplos.intenciones_debiles(maximo, ids_validos=catalogo.POR_ID)
+    if not debiles:
+        return {"generadas": 0, "aceptadas": 0, "descartadas": 0, "fallidas": [], "por_intencion": {},
+                "debiles": []}
+    originales = {}
+    for id_, _motivo, con in debiles:
+        if con:
+            originales[id_] = catalogo.POR_ID[id_].get("_contraste")
+            catalogo.POR_ID[id_]["_contraste"] = con
+    try:
+        if not silencioso:
+            print("Arché: Entreno donde más fallo: " + "; ".join(f"{i} ({m})" for i, m, _ in debiles))
+        r = entrenar_rapido(por_intencion=por_intencion, detener_evento=detener_evento,
+                            avisar_progreso=avisar_progreso, silencioso=silencioso,
+                            intenciones=[i for i, _, _ in debiles], reentrenar=reentrenar)
+    finally:
+        for id_, valor in originales.items():
+            if valor is None:
+                catalogo.POR_ID[id_].pop("_contraste", None)
+            else:
+                catalogo.POR_ID[id_]["_contraste"] = valor
+    r["debiles"] = debiles
+    return r
 
 
 def estado_banco():

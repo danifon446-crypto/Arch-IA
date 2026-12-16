@@ -246,6 +246,13 @@ def resolver(texto):
 
 def _aprender_formas(texto, id_intencion, contenido, formas):
     from core.IA import aprendizaje
+    try:
+        # fuera las paráfrasis que en significado son de OTRA intención (crearían
+        # ejemplos contradictorios) o que repiten algo que ya sabe
+        from core.IA import calidad_ejemplos
+        formas, _ = calidad_ejemplos.filtrar(formas, id_intencion)
+    except Exception:
+        pass
     aprendidas = 0
     for forma in formas:
         try:

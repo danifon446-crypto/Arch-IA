@@ -211,6 +211,48 @@ class Conjunto:
         return self.classes_[self.predict_proba(X).argmax(axis=1)]
 
 
+def n_jobs_seguro():
+    """Núcleos para entrenar. -1 (todos) solo desde el hilo principal: en
+    Windows, lanzar procesos en paralelo desde un hilo de fondo (piloto
+    automático, modo sueño, interfaz) puede colgarse en silencio para
+    siempre. Antes clasificador.entrenar() usaba -1 siempre, aunque lo
+    llamara un hilo de fondo; el jerárquico ya usaba 1 por esta razón."""
+    import threading
+    return -1 if threading.current_thread() is threading.main_thread() else 1
+
+
+def compactar(modelo):
+    """Quita de las redes lo que solo sirve DURANTE el entrenamiento: el
+    estado del optimizador Adam (dos copias de todos los pesos), la copia
+    de los 'mejores pesos' y las curvas de pérdida. Predecir da exactamente
+    lo mismo, pero el .pkl pesa ~4 veces menos y carga más rápido (Arché
+    tiene decenas de redes y las lee al arrancar)."""
+    redes = []
+    for parte in (getattr(modelo, "red", None), modelo):
+        pasos = getattr(parte, "named_steps", None)
+        if pasos and "red" in pasos:
+            redes.append(pasos["red"])
+    for red in redes:
+        for atributo in ("_optimizer", "_best_coefs", "_best_intercepts",
+                         "loss_curve_", "validation_scores_"):
+            if hasattr(red, atributo):
+                try:
+                    delattr(red, atributo)
+                except AttributeError:
+                    pass
+    return modelo
+
+
+def guardar_paquete(archivo, modelo, metadata, codificador):
+    """Guarda una red de forma ATÓMICA (archivo temporal + reemplazo): si
+    Arché se cierra a mitad de la escritura, la red anterior queda intacta
+    en vez de un .pkl cortado que deja esa red inactiva."""
+    temporal = archivo + ".tmp"
+    with open(temporal, "wb") as f:
+        pickle.dump({"modelo": compactar(modelo), "metadata": metadata, "codificador": codificador}, f)
+    os.replace(temporal, archivo)
+
+
 def _nueva_red():
     from sklearn.neural_network import MLPClassifier
     from imblearn.pipeline import Pipeline as PipelineDesbalanceado
@@ -255,26 +297,36 @@ def _ajustar(X, y_cod, n_folds, n_jobs):
     red_final = busqueda.best_estimator_
     score_red = float(busqueda.best_score_)
 
-    # ¿La mezcla con la regresión logística le gana a la red sola?
+    # ¿La mezcla con la regresión logística le gana a la red sola? Y si
+    # le gana, ¿con cuánto peso para cada una? Antes se probaba solo
+    # mitad y mitad; ahora se prueban varios pesos con las MISMAS
+    # predicciones de cada fold (no cuesta entrenar nada extra).
+    aciertos = {p: 0 for p in PESOS_LINEAL}
+    total = 0
     try:
-        aciertos_mezcla, total = 0, 0
         for tr, te in cv.split(X, y_cod):
             red = clone(red_final).fit(X[tr], y_cod[tr])
             lin = _nuevo_lineal().fit(X[tr], y_cod[tr])
             # las columnas de predict_proba son las clases vistas en ese fold
             p_red = _alinear(red.predict_proba(X[te]), red.classes_, len(set(y_cod)))
             p_lin = _alinear(lin.predict_proba(X[te]), lin.classes_, len(set(y_cod)))
-            pred = (0.5 * p_red + 0.5 * p_lin).argmax(axis=1)
-            aciertos_mezcla += int((pred == y_cod[te]).sum())
+            for p in PESOS_LINEAL:
+                pred = ((1 - p) * p_red + p * p_lin).argmax(axis=1)
+                aciertos[p] += int((pred == y_cod[te]).sum())
             total += len(te)
-        score_mezcla = aciertos_mezcla / total
+        peso, score_mezcla = max(((p, a / total) for p, a in aciertos.items()),
+                                 key=lambda par: (par[1], -abs(par[0] - 0.5)))
     except Exception:
-        score_mezcla = -1.0
+        peso, score_mezcla = 0.0, -1.0
 
     if score_mezcla > score_red:
         lineal = _nuevo_lineal().fit(X, y_cod)
-        return Conjunto(red_final, lineal, 0.5), score_mezcla, hiper, 0.5
+        return Conjunto(red_final, lineal, peso), score_mezcla, hiper, peso
     return Conjunto(red_final, None, 0.0), score_red, hiper, 0.0
+
+
+# Pesos de la regresión logística que se prueban en la votación (0 = solo la red).
+PESOS_LINEAL = (0.25, 0.5, 0.75)
 
 
 def _alinear(probs, clases_vistas, n_clases):
@@ -410,7 +462,7 @@ def entrenar(silencioso=False):
 
     try:
         modelo_nuevo, score_nuevo, hiperparametros_limpios, peso_lineal = _ajustar(
-            X, y_cod, n_folds, n_jobs=-1
+            X, y_cod, n_folds, n_jobs=n_jobs_seguro()
         )
     except Exception as e:
         if not silencioso:
@@ -442,15 +494,12 @@ def entrenar(silencioso=False):
         "usa_texto": USAR_TEXTO,
         "rasgos_texto": VERSION_RASGOS,
         "votacion": peso_lineal > 0,
+        "peso_lineal": peso_lineal,
         "hiperparametros": hiperparametros_limpios,
         "clases": sorted(set(y.tolist())),
     }
 
-    with open(ARCHIVO_MODELO, "wb") as f:
-        pickle.dump(
-            {"modelo": modelo_nuevo, "metadata": metadata, "codificador": codificador},
-            f,
-        )
+    guardar_paquete(ARCHIVO_MODELO, modelo_nuevo, metadata, codificador)
 
     if not silencioso:
         print(

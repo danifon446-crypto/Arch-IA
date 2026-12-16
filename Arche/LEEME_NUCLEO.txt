@@ -49,6 +49,15 @@ DEPREDADOR  (core/nucleo/depredador.py + cuarentena.py)
   - Lo peligroso se bloquea para siempre y te avisa.
   - Si la habilidad necesita leer archivos o internet, NO se la queda sin tu permiso.
   - Caza sola (1, 2 o 3 presas por día según la versión del núcleo), solo cuando no estás usando el PC.
+    Las cazas que tú le pides («caza ...», o una orden que no supo hacer) no gastan ese cupo.
+  - Entiende lo que pides aunque esté conjugado o con un error de dedo («comprime la carpeta en un zip»,
+    «covertir de pdf a txt», «conviértelo a mp3») y exige que la presa trate de eso.
+  - No repite presas: un repo que ya soltó (licencia, sospechoso, sin código) no lo vuelve a bajar en 30
+    días; uno que no sirvió para un tema, o que descartaste, no te lo vuelve a ofrecer para ese tema.
+  - «presas» muestra primero las que esperan tu permiso y qué necesitan. «absorbe/descarta presa N» te
+    dice si esa presa no existe o ya es una habilidad.
+  - Una librería grande y legítima ya no se anuncia como malware: «peligroso» (lista negra) es una señal
+    fuerte o un archivo muy cargado; lo repartido en muchos archivos solo es «sospechoso» y se suelta.
 
   caza <lo que quieres que aprenda> · presas · absorbe presa N · descarta presa N
   depredador apagado / encendido · token de github <token>   (opcional: más búsquedas por hora)
