@@ -58,6 +58,15 @@ DEPREDADOR  (core/nucleo/depredador.py + cuarentena.py)
     dice si esa presa no existe o ya es una habilidad.
   - Una librería grande y legítima ya no se anuncia como malware: «peligroso» (lista negra) es una señal
     fuerte o un archivo muy cargado; lo repartido en muchos archivos solo es «sospechoso» y se suelta.
+  - Antes de ofrecerte una habilidad nueva, sea del tema que sea, Arché la prueba él mismo (no se fía de
+    la prueba que escribió el modelo): que la pueda llamar con las palabras de tu pedido, que no conteste
+    órdenes que no son suyas (alarma, hora, volumen) y que responda con frases y no con JSON, usando
+    una carpeta de prueba con txt, csv, foto y pdf. Si falla algo, se la devuelve al modelo a corregir.
+  - Las habilidades traen ayudas para sacar de tu frase la ruta (_ruta_de), la carpeta (_carpeta_de) o el
+    dato a usar (_dato_de: el enlace o el texto, sin «de», «con el texto», y con tus mayúsculas).
+  - Si no hay presa que sirva, la escribe ella sola, y puede usar librerías conocidas (qrcode, pypdf...).
+    Las librerías solo se instalan en las cazas que tú pides, tras revisarlas en PyPI.
+  - Una habilidad se encuentra aunque digas el plural o el singular («fotos» / «foto»).
 
   caza <lo que quieres que aprenda> · presas · absorbe presa N · descarta presa N
   depredador apagado / encendido · token de github <token>   (opcional: más búsquedas por hora)

@@ -20,6 +20,7 @@
   python canal.py aprobar 3 [--confirmo] [--sin-verificar] [--sin-toque]
   python canal.py rechazar 3 "motivo"
   python canal.py comentarios "texto pegado, uno por línea"
+  python canal.py estadisticas [resumen|noticias|ranking|peores|funciono|publico|gente|ideas|informe|conectar|video N]   tu canal de YouTube, explicado
 """
 import argparse
 import os
@@ -90,6 +91,7 @@ def main():
     p.add_argument("--sin-verificar", action="store_true"); p.add_argument("--sin-toque", action="store_true")
     p = sub.add_parser("rechazar"); p.add_argument("n"); p.add_argument("motivo", nargs="?", default="")
     p = sub.add_parser("comentarios"); p.add_argument("texto")
+    p = sub.add_parser("estadisticas", help="analiza tu canal de YouTube"); p.add_argument("que", nargs="?", default="resumen", choices=["resumen", "noticias", "ranking", "peores", "funciono", "publico", "gente", "ideas", "informe", "conectar", "video"]); p.add_argument("ref", nargs="?", default="1")
     a = ap.parse_args()
 
     if a.cmd == "diagnostico":
@@ -256,6 +258,20 @@ def main():
         vid = borrador.resolver_id(a.n)
         borrador.revoz(vid, a.audio or "esperar", progreso=print)
         print(comandos._resumen_revision(borrador.leer(vid)))
+        return
+    if a.cmd == "estadisticas":
+        from core.canal import estadisticas as E, youtube_datos as Y
+        try:
+            if a.que == "conectar":
+                Y.conectar_analytics()
+                print("Conectado a YouTube Analytics (solo lectura).")
+                return
+            fn = {"resumen": E.resumen, "noticias": E.noticias, "ranking": E.ranking, "peores": lambda: E.ranking(peores=True),
+                  "funciono": E.que_funciono, "publico": E.publico, "gente": E.gente, "ideas": E.ideas,
+                  "informe": lambda: "Informe guardado en %s" % E.informe(), "video": lambda: E.video(a.ref)}[a.que]
+            print(fn())
+        except Y.ErrorYouTube as ex:
+            print(ex)
         return
     # el resto reutiliza los comandos de texto
     frases = {"temas": "temas para el canal", "lista": "videos del canal"}

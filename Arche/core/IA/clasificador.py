@@ -80,6 +80,56 @@ def grilla():
         g["hidden_layer_sizes"].insert(0, crecida)
     return g
 
+
+# BÚSQUEDA CORTA: probar las 8 combinaciones de la grilla en CADA reentreno
+# tardaba ~40 min solo la red principal (medido con 1410 ejemplos). Si ya hay
+# una red entrenada, se prueba su configuración y sus vecinas (cambiar UNA
+# cosa a la vez: tamaño, alpha o activación) -- 3 a 5 combinaciones en vez de
+# 8. Cada DIAS_BUSQUEDA_COMPLETA días se vuelve a probar la grilla entera, por
+# si con más datos conviene otra cosa.
+DIAS_BUSQUEDA_COMPLETA = 14
+
+
+def _hoy():
+    import datetime
+    return datetime.date.today().isoformat()
+
+
+def _toca_busqueda_completa(meta_anterior):
+    if not meta_anterior or not meta_anterior.get("hiperparametros"):
+        return True
+    ultima = meta_anterior.get("busqueda_completa")
+    if not ultima:
+        return True
+    import datetime
+    try:
+        dias = (datetime.date.today() - datetime.date.fromisoformat(ultima)).days
+    except ValueError:
+        return True
+    return dias >= DIAS_BUSQUEDA_COMPLETA
+
+
+def grilla_corta(previo):
+    """Lista de grillas (formato de GridSearchCV) con la config previa y sus
+    vecinas. Solo valores que existen en la grilla completa (o la red crecida)."""
+    g = grilla()
+    base = {"hidden_layer_sizes": tuple(previo.get("hidden_layer_sizes") or g["hidden_layer_sizes"][0]),
+            "alpha": previo.get("alpha", g["alpha"][0]),
+            "activation": previo.get("activation", g["activation"][0])}
+    combinaciones = [dict(base)]
+    for clave, valores in g.items():
+        for v in valores:
+            v = tuple(v) if clave == "hidden_layer_sizes" else v
+            if v != base[clave]:
+                combinaciones.append({**base, clave: v})
+    vistas, salida = set(), []
+    for c in combinaciones:
+        firma = tuple(sorted((k, str(v)) for k, v in c.items()))
+        if firma not in vistas:
+            vistas.add(firma)
+            salida.append({f"red__{k}": [v] for k, v in c.items()})
+    return salida
+
 # ----------------------------------------------------------------------
 # Rasgos de PALABRAS y de LETRAS (además del embedding)
 # ----------------------------------------------------------------------
@@ -273,7 +323,7 @@ def _nuevo_lineal():
     ])
 
 
-def _ajustar(X, y_cod, n_folds, n_jobs):
+def _ajustar(X, y_cod, n_folds, n_jobs, previo=None):
     """
     Núcleo de entrenamiento compartido por la red clásica y por TODAS las
     redes del árbol jerárquico:
@@ -290,7 +340,8 @@ def _ajustar(X, y_cod, n_folds, n_jobs):
     from sklearn.base import clone
 
     cv = StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=42)
-    parametros = {f"red__{k}": v for k, v in grilla().items()}
+    # previo = hiperparámetros de la red actual -> búsqueda corta (ver grilla_corta)
+    parametros = grilla_corta(previo) if previo else {f"red__{k}": v for k, v in grilla().items()}
     busqueda = GridSearchCV(_nueva_red(), parametros, cv=cv, scoring="accuracy", n_jobs=n_jobs)
     busqueda.fit(X, y_cod)
     hiper = {k.split("__", 1)[-1]: v for k, v in busqueda.best_params_.items()}
@@ -395,7 +446,88 @@ def _metadata_anterior():
         return None
 
 
-def entrenar(silencioso=False):
+# ----------------------------------------------------------------------
+# REENTRENO SELECTIVO: cada red guarda la "huella" de los datos con que
+# se intentó entrenar por última vez. Si sus datos no cambiaron, no se
+# vuelve a entrenar (antes CADA reentreno rehacía las ~40 redes del
+# árbol aunque los ejemplos nuevos fueran de una sola rama: horas de
+# CPU para cambiar una o dos redes). Las redes grandes (red principal,
+# red de dominio) además esperan a juntar un poco de cambio antes de
+# rehacerse: un ejemplo más entre 2500 no les mueve la aguja.
+# ----------------------------------------------------------------------
+RED_GRANDE = 500                 # desde cuántos ejemplos una red se considera grande
+CAMBIO_MINIMO_RED_GRANDE = 0.03  # ...y espera a que cambie al menos este % de sus ejemplos
+
+
+def _archivo_huellas():
+    try:
+        from core.rutas import DATABASE
+        return os.path.join(DATABASE, "huellas_redes.json")
+    except ImportError:
+        return os.path.join(BASE, "huellas_redes.json")
+
+
+def _leer_huellas():
+    try:
+        with open(_archivo_huellas(), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _config_actual():
+    """Lo que, sin tocar los datos, igual obliga a reentrenar: la grilla
+    (incluye la arquitectura que eligió la neurogénesis) y los rasgos."""
+    return f"{VERSION_RASGOS}|{USAR_TEXTO}|{sorted((k, str(v)) for k, v in grilla().items())}"
+
+
+def huella_de(X, y):
+    """Huella de un dataset: un hash corto por fila (vector + etiqueta)."""
+    import hashlib
+    filas = set()
+    for fila, etiqueta in zip(np.asarray(X, dtype=np.float32), y):
+        h = hashlib.sha1(fila.tobytes())
+        h.update(str(etiqueta).encode("utf-8"))
+        filas.add(h.hexdigest()[:10])
+    return {"filas": sorted(filas), "clases": sorted({str(e) for e in y}), "config": _config_actual()}
+
+
+def hace_falta_entrenar(archivo, huella, forzar=False):
+    """(True/False, motivo). Compara con la huella del último intento."""
+    if forzar:
+        return True, "forzado"
+    previa = _leer_huellas().get(os.path.basename(archivo))
+    if not previa or (not os.path.exists(archivo) and previa.get("guardado")):
+        return True, "sin entrenar todavía"
+    if previa.get("config") != huella["config"]:
+        return True, "cambió la configuración"
+    if previa.get("clases") != huella["clases"]:
+        return True, "cambiaron las intenciones"
+    cambiadas = len(set(previa.get("filas", [])) ^ set(huella["filas"]))
+    if cambiadas == 0:
+        return False, "sin datos nuevos"
+    n = len(huella["filas"])
+    if n >= RED_GRANDE and cambiadas < CAMBIO_MINIMO_RED_GRANDE * n:
+        return False, f"solo {cambiadas} ejemplo(s) distinto(s) de {n}; espero a juntar más"
+    return True, f"{cambiadas} ejemplo(s) distinto(s)"
+
+
+def anotar_intento(archivo, huella, guardado):
+    """Recuerda con qué datos se intentó entrenar esta red (haya o no
+    reemplazado al modelo), para no repetir el mismo intento."""
+    huellas = _leer_huellas()
+    huellas[os.path.basename(archivo)] = dict(huella, guardado=bool(guardado))
+    ruta = _archivo_huellas()
+    try:
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(huellas, f)
+        os.replace(ruta + ".tmp", ruta)
+    except OSError:
+        pass
+
+
+def entrenar(silencioso=False, forzar=False):
     """
     Reentrena la red neuronal desde cero usando todo lo aprendido hasta
     ahora. Solo GUARDA el modelo nuevo si:
@@ -420,8 +552,16 @@ def entrenar(silencioso=False):
     if len(X) == 0:
         return False
 
+    huella = huella_de(X, y)
+    falta, motivo = hace_falta_entrenar(ARCHIVO_MODELO, huella, forzar)
+    if not falta:
+        if not silencioso:
+            print(f"Arché: La red principal no necesita reentreno ({motivo}).")
+        return False
+
     suficiente, conteo = _hay_datos_suficientes(y)
     if not suficiente:
+        anotar_intento(ARCHIVO_MODELO, huella, False)
         if not silencioso:
             print(
                 f"Arché: Todavía no hay suficientes ejemplos para entrenar "
@@ -460,9 +600,13 @@ def entrenar(silencioso=False):
     # del pipeline.
     n_folds = max(min(3, min(conteo.values())), 2)
 
+    meta_anterior = _metadata_anterior()
+    completa = _toca_busqueda_completa(meta_anterior)   # si no, búsqueda corta (ver grilla_corta)
+
     try:
         modelo_nuevo, score_nuevo, hiperparametros_limpios, peso_lineal = _ajustar(
-            X, y_cod, n_folds, n_jobs=n_jobs_seguro()
+            X, y_cod, n_folds, n_jobs=n_jobs_seguro(),
+            previo=None if completa else meta_anterior["hiperparametros"]
         )
     except Exception as e:
         if not silencioso:
@@ -470,6 +614,7 @@ def entrenar(silencioso=False):
         return False
 
     if score_nuevo < SCORE_MINIMO_UTILIZABLE:
+        anotar_intento(ARCHIVO_MODELO, huella, False)
         if not silencioso:
             print(
                 f"Arché: La red neuronal entrenó, pero su precisión "
@@ -478,8 +623,8 @@ def entrenar(silencioso=False):
             )
         return False
 
-    meta_anterior = _metadata_anterior()
     if not _vale_la_pena_reemplazar(meta_anterior, score_nuevo, len(X), sorted(set(y.tolist()))):
+        anotar_intento(ARCHIVO_MODELO, huella, False)
         if not silencioso:
             print(
                 f"Arché: El modelo nuevo ({score_nuevo:.0%}) es peor que el "
@@ -495,11 +640,13 @@ def entrenar(silencioso=False):
         "rasgos_texto": VERSION_RASGOS,
         "votacion": peso_lineal > 0,
         "peso_lineal": peso_lineal,
+        "busqueda_completa": _hoy() if completa else meta_anterior.get("busqueda_completa"),
         "hiperparametros": hiperparametros_limpios,
         "clases": sorted(set(y.tolist())),
     }
 
     guardar_paquete(ARCHIVO_MODELO, modelo_nuevo, metadata, codificador)
+    anotar_intento(ARCHIVO_MODELO, huella, True)
 
     if not silencioso:
         print(

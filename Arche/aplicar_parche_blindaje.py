@@ -16,7 +16,11 @@ QUÉ HACE
     - Arché te dice que esa orden dio error y SIGUE funcionando,
     - el error queda anotado en registro_errores (el mismo registro que
       usa la autorreparación), con la frase que lo causó,
-    - se vacía la cola de pasos pendientes (no sigue una cadena rota).
+    - se vacía la cola de pasos pendientes (no sigue una cadena rota),
+    - y se intenta arreglar (core/IA/autodiagnostico.reparar_error): si estás en
+      la consola te muestra el arreglo y te pregunta; si no estás, o la orden vino
+      por WhatsApp/correo, te llega por correo para aprobarlo con un código de un
+      solo uso. Nunca repite el intento para el mismo error antes de 12 horas.
   "adiós", Ctrl+C y el cierre de la consola funcionan igual que siempre.
   Si hay 8 errores seguidos en 20 segundos (algo está roto de verdad),
   deja pasar el error y se cierra, como antes, en vez de quedarse en bucle.
@@ -58,12 +62,17 @@ DESPUES_DEL_BUCLE = (
     "        del _cola_comandos_naturales[:]    # no seguir con los pasos de una cadena rota\n"
     "        try:\n"
     "            from core.IA import registro_errores as _registro_errores\n"
-    "            _registro_errores.registrar(_error_orden, frase=globals().get(\"comando_original\", \"\"),\n"
-    "                                        origen=\"comando\")\n"
+    "            _registro_error = _registro_errores.registrar(_error_orden, frase=globals().get(\"comando_original\", \"\"),\n"
+    "                                                         origen=\"comando\")\n"
+    "        except Exception:\n"
+    "            _registro_error = None\n"
+    "        print(f\"Arché: Esa orden me dio un error ({type(_error_orden).__name__}: \"\n"
+    "              f\"{str(_error_orden)[:150]}). Lo anoté y sigo aquí.\")\n"
+    "        try:                               # autorreparación: te pregunta (o por correo si no estás)\n"
+    "            from core.IA.autodiagnostico import reparar_error as _reparar_error\n"
+    "            _reparar_error(_error_orden, globals().get(\"comando_original\", \"\"), _registro_error)\n"
     "        except Exception:\n"
     "            pass\n"
-    "        print(f\"Arché: Esa orden me dio un error ({type(_error_orden).__name__}: \"\n"
-    "              f\"{str(_error_orden)[:150]}). Lo anoté para repararlo y sigo aquí.\")\n"
 )
 
 

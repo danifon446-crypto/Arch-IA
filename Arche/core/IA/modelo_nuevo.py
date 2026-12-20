@@ -321,6 +321,13 @@ def revisar_candidato(avisar=print, forzar=False):
             est["aviso_pendiente"] = mensaje
         else:
             mensaje += " No ganó, así que sigo con el actual."
+            previo = mejor_disponible(est)
+            if previo and previo != int(version):
+                mensaje += (f" Pero la v{previo} sí ganó su examen y sigue disponible: "
+                            f"di 'usa el modelo nuevo' para cambiar a ella.")
+                est["aviso_pendiente"] = mensaje
+            else:
+                est["aviso_pendiente"] = ""
         _guardar_estado(est)
         return mensaje
     finally:
@@ -330,12 +337,30 @@ def revisar_candidato(avisar=print, forzar=False):
 # ------------------------------------------------------------------
 # Cambiar y volver
 # ------------------------------------------------------------------
+def mejor_disponible(est=None):
+    """La version mas alta que ganó su examen en este PC, es mas nueva que la activa,
+    no se descartó y sigue creada en Ollama. None si no hay ninguna.
+    (Asi, si la nube publica una version que pierde, no se pierde una anterior que ganó.)"""
+    from core.IA import formato_lora
+    est = est or _estado()
+    activa = int(formato_lora.modelo_activo().get("version") or 0)
+    descartados = {int(v) for v in est["descartados"] if str(v).isdigit()}
+    for v in sorted((int(k) for k in est["examinados"] if str(k).isdigit()), reverse=True):
+        r = est["examinados"][str(v)]
+        if v > activa and v not in descartados and r.get("gana") and _existe_en_ollama(f"arche-lora-v{v}"):
+            return v
+    return None
+
+
 def usar_nuevo():
     from core.IA import formato_lora
     candidato = (estado_nube() or {}).get("candidato") or {}
     version = candidato.get("version")
     est = _estado()
     r = est["examinados"].get(str(version))
+    mejor = mejor_disponible(est)
+    if mejor and (r is None or not r["gana"]):
+        return _cambiar(mejor, formato_lora)
     if not version or r is None:
         return "No hay un modelo nuevo examinado todavía. Di 'examina el modelo nuevo'."
     if not r["gana"]:

@@ -62,6 +62,8 @@ DESCRIPCION = "Convierte temperaturas entre celsius y fahrenheit"
 
 def ejecutar(texto):
     import re
+    if not any(p in texto.lower() for p in PALABRAS):
+        return None
     m = re.search(r"(-?\\d+(?:\\.\\d+)?)", texto)
     if not m:
         return "Dime un número"
@@ -71,7 +73,8 @@ def ejecutar(texto):
 def probar():
     assert ejecutar("100 celsius") == "212.0 F"
     assert ejecutar("0 celsius") == "32.0 F"
-    assert ejecutar("hola") == "Dime un número"
+    assert ejecutar("temperatura de hola") == "Dime un número"
+    assert ejecutar("hola") is None
 '''
 
 
@@ -149,7 +152,8 @@ def nucleo_analiza_habilidades():
     generica = HABILIDAD_BUENA.replace('["celsius", "fahrenheit", "temperatura"]', '["que", "hola"]')
     assert not analista.analizar_habilidad(generica)[0]
     pocas = HABILIDAD_BUENA.replace('    assert ejecutar("0 celsius") == "32.0 F"\n', "").replace(
-        '    assert ejecutar("hola") == "Dime un número"\n', "")
+        '    assert ejecutar("temperatura de hola") == "Dime un número"\n', "").replace(
+        '    assert ejecutar("hola") is None\n', "")
     ok, por_que, _ = analista.analizar_habilidad(pocas)
     assert not ok and "comprueba" in por_que
 
@@ -328,9 +332,103 @@ def cronista_resumen_con_noticias():
     p.poner(comun, "pensar", lambda *a, **k: "")
     try:
         texto = cronista.resumen_matutino()
-        assert "NOTICIAS GENERALES" in texto and "TECNOLOGÍA" in texto
+        assert "COLOMBIA" in texto and "MUNDO" in texto and "TECNOLOGÍA E IA" in texto and "ECONOMÍA Y BOLSA" in texto
         assert len(cronista._ultimas["items"]) >= 4
+        titulos = [it["titulo"] for it in cronista._ultimas["items"]]
+        assert len(titulos) == len(set(titulos))                       # un titular no sale en dos secciones
     finally:
+        p.quitar()
+
+
+_YAHOO = ('{"chart":{"result":[{"meta":{"currency":"%s","symbol":"%s","regularMarketPrice":%s,'
+          '"regularMarketChangePercent":%s},"indicators":{"quote":[{"close":[1,2]}]}}],"error":null}}')
+
+
+def _yahoo_falso(url, timeout=10, datos=None):
+    import urllib.parse
+    simbolo = urllib.parse.unquote(url.split("/chart/")[1].split("?")[0])
+    if simbolo == "NOEXISTE":
+        raise OSError("404")
+    if simbolo == "COP=X":
+        return _YAHOO % ("COP", simbolo, "3999.5", "0.31")
+    return _YAHOO % ("USD", simbolo, "6893.46", "-1.305")
+
+
+@prueba
+def mercados_traen_la_bolsa_y_el_dolar():
+    from core import web
+    from core.nucleo import mercados
+    p = Parche()
+    p.poner(web, "hay_internet", lambda forzar=False: True)
+    p.poner(web, "_get", _yahoo_falso)
+    try:
+        cot = mercados.traer()
+        assert [c["simbolo"] for c in cot][:3] == ["^GSPC", "^IXIC", "^DJI"]
+        texto = mercados.resumen(cot)
+        assert "S&P 500: 6.893,46 (-1,30%)" in texto and "▼" in texto, texto        # un índice va sin «US$»
+        assert "Dólar en Colombia: $3.999,50 (+0,31%)" in texto and "▲" in texto, texto
+        ok, _ = mercados.agregar("tesla")
+        assert ok and any(s["simbolo"] == "TSLA" for s in mercados._estado()["simbolos"])
+        ok, _ = mercados.agregar("NOEXISTE")
+        assert not ok
+        ok, _ = mercados.agregar("borra todo; rm -rf")
+        assert not ok
+        assert mercados.quitar("TSLA")[0]
+        assert not any(s["simbolo"] == "TSLA" for s in mercados._estado()["simbolos"])
+    finally:
+        p.quitar()
+    p = Parche()
+    p.poner(web, "hay_internet", lambda forzar=False: False)
+    try:
+        assert mercados.traer() == [] and mercados.resumen() == ""
+    finally:
+        p.quitar()
+
+
+@prueba
+def cronista_comandos_de_noticias_y_bolsa():
+    salida, hilos = [], []
+    p = Parche()
+    p.poner(comun, "msg", lambda t: salida.append(t))
+    p.poner(comun, "en_hilo", lambda f, *a, **k: hilos.append(f))
+    p.poner(cronista, "_pedido_a_mano", lambda momento=None: None)
+    try:
+        for frase in ("noticias del día", "Dame las noticias de hoy", "Arché, dame las noticias del dia",
+                      "qué noticias hay hoy", "cómo va la bolsa", "la bolsa hoy", "a cuánto está el dólar hoy",
+                      "cómo está el S&P 500", "mercados", "mi bolsa"):
+            assert cronista.manejar(frase), frase
+        for frase in ("dame las noticias", "noticias de fútbol", "qué hay de nuevo", "mercado", "abre chrome"):
+            assert not cronista.manejar(frase), frase
+    finally:
+        p.quitar()
+
+
+@prueba
+def cronista_aprende_la_rutina_de_noticias():
+    import datetime
+    salida = []
+    p = Parche()
+    p.poner(comun, "msg", lambda t: salida.append(t))
+    e = cronista._estado(); e["pedidos_noticias"] = []; e["rutina_noticias_rechazada"] = False; cronista._guardar(e)
+    ritmo.fijar_hora("matutino", None)
+    try:
+        base = datetime.datetime(2026, 12, 1, 8, 0)
+        assert cronista._pedido_a_mano(base) is None
+        assert ritmo.ya_entregado("matutino", base)                   # pedirlas a mano cuenta como el de hoy
+        assert cronista._pedido_a_mano(base + datetime.timedelta(days=1, minutes=20)) is None
+        assert cronista._pedido_a_mano(base + datetime.timedelta(days=2, hours=5)) is None      # otra hora: no cuenta
+        hora = cronista._pedido_a_mano(base + datetime.timedelta(days=3, minutes=10))
+        assert hora == "08:10", hora
+        assert ritmo._estado()["hora_fija"]["matutino"] == "08:10" and "Noté" in salida[-1]
+        # con hora fija tarde, la ventana no se corta a las 3 pm
+        ritmo.fijar_hora("matutino", "19:30")
+        dia = datetime.datetime(2026, 12, 20, 19, 45)
+        assert ritmo.momento_para("matutino", dia, esta_presente=True)
+        assert not ritmo.momento_para("matutino", dia.replace(hour=18), esta_presente=True)
+        cronista.manejar("noticias a tu ritmo")
+        assert cronista._estado()["rutina_noticias_rechazada"]
+    finally:
+        ritmo.fijar_hora("matutino", None)
         p.quitar()
 
 
@@ -593,7 +691,7 @@ def depredador_pide_permiso_si_necesita_archivos():
             "def ejecutar(texto):", "def ejecutar(texto):\n    if texto.endswith('.txt'):\n        return open(texto).read()")
         z = _zip({"pdf-main/lector.py": "def leer(r):\n    return open(r).read()\n"})
         informes, aplicados = _parches_caza(p, {"lector/pdf": z}, con_archivos)
-        ok, que = depredador.cazar("leer archivos de texto", manual=True, avisar=lambda t: None)
+        ok, que = depredador.cazar("leer la temperatura de archivos de texto", manual=True, avisar=lambda t: None)
         assert ok and "permiso" in que and not aplicados, que
         presa = next(x for x in depredador._estado()["presas"] if x.get("estado") == "pendiente_permiso")
         ok, _ = depredador.absorber_pendiente(presa["id"])

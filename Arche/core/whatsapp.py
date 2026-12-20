@@ -451,7 +451,7 @@ def configurar():
 
     def pedir(texto, actual="", secreto=False):
         sufijo = " (Enter para dejar el actual)" if actual else ""
-        valor = input(f"Arché: {texto}{sufijo}\nTú: ").strip()
+        valor = canales.preguntar_en_pc(f"Arché: {texto}{sufijo}\nTú: ").strip()
         return valor or actual
 
     cfg["token"] = pedir("Pega el token de acceso de WhatsApp:", cfg.get("token", ""), secreto=True)
@@ -464,7 +464,7 @@ def configurar():
     if not cfg.get("verify_token"):
         cfg["verify_token"] = secrets.token_urlsafe(12)
     cfg.setdefault("puerto", PUERTO_POR_DEFECTO)
-    auto = input("Arché: ¿Lo enciendo solo cada vez que abras Arché? [s/n]\nTú: ").strip().lower()
+    auto = canales.preguntar_en_pc("Arché: ¿Lo enciendo solo cada vez que abras Arché? [s/n]\nTú: ").strip().lower()
     cfg["auto_inicio"] = auto in ("s", "si", "sí", "y", "yes")
     _guardar(cfg)
     print("Arché: Guardado. Token de verificación para Meta (cópialo en la pantalla del Webhook): "
@@ -512,7 +512,7 @@ def suscribir_app(waba_id=None):
         return
     waba = _solo_digitos(waba_id or cfg.get("waba_id"))
     if not waba:
-        waba = _solo_digitos(input("Arché: Pega el 'Identificador de la cuenta de mensajes' (está en Meta, "
+        waba = _solo_digitos(canales.preguntar_en_pc("Arché: Pega el 'Identificador de la cuenta de mensajes' (está en Meta, "
                                    "Paso 1 > Pruébalo, junto al Phone Number ID):\nTú: "))
     if not waba:
         print("Arché: Cancelado.")

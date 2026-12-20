@@ -49,6 +49,7 @@ from core.IA.clasificador import (
     GRILLA_HIPERPARAMETROS, _hay_datos_suficientes, _vale_la_pena_reemplazar,
     USAR_TEXTO, VERSION_RASGOS, armar_entrada, fila_de, dimension_embedding_de,
     version_de, _ajustar, n_jobs_seguro, guardar_paquete,
+    _toca_busqueda_completa, _hoy, huella_de, hace_falta_entrenar, anotar_intento,
 )
 
 BASE = os.path.dirname(__file__)
@@ -143,7 +144,7 @@ def _metadata_anterior(archivo):
         return None
 
 
-def _entrenar_una_red(X, y, archivo_destino, etiqueta, silencioso):
+def _entrenar_una_red(X, y, archivo_destino, etiqueta, silencioso, forzar=False, saltadas=None):
     """
     Nucleo de entrenamiento compartido por CUALQUIER nivel del árbol
     (dominio, subdominio, o intención): valida con cross-validation,
@@ -167,8 +168,18 @@ def _entrenar_una_red(X, y, archivo_destino, etiqueta, silencioso):
     if len(X) == 0:
         return False
 
+    huella = huella_de(X, y)
+    falta, motivo = hace_falta_entrenar(archivo_destino, huella, forzar)
+    if not falta:
+        if saltadas is not None:
+            saltadas.append(etiqueta)
+        if not silencioso:
+            print(f"Arché: [{etiqueta}] no necesita reentreno ({motivo}).")
+        return False
+
     suficiente, conteo = _hay_datos_suficientes(y)
     if not suficiente:
+        anotar_intento(archivo_destino, huella, False)
         if not silencioso:
             print(f"Arché: [{etiqueta}] todavía no hay suficientes ejemplos "
                   f"(se necesitan al menos {MIN_EJEMPLOS_POR_CLASE} por clase, "
@@ -181,6 +192,9 @@ def _entrenar_una_red(X, y, archivo_destino, etiqueta, silencioso):
 
     n_folds = max(min(3, min(conteo.values())), 2)
 
+    meta_anterior = _metadata_anterior(archivo_destino)
+    completa = _toca_busqueda_completa(meta_anterior)   # si no, búsqueda corta (ver grilla_corta)
+
     try:
         # Todos los núcleos solo desde el hilo principal: el reentreno
         # automático puede dispararse desde un hilo de fondo (examen
@@ -188,7 +202,8 @@ def _entrenar_una_red(X, y, archivo_destino, etiqueta, silencioso):
         # cruzar UMBRAL_REENTRENO) y en Windows lanzar procesos en
         # paralelo desde ahí puede colgarse en silencio para siempre.
         modelo_nuevo, score_nuevo, hiperparametros_limpios, peso_lineal = _ajustar(
-            X, y_cod, n_folds, n_jobs=n_jobs_seguro()
+            X, y_cod, n_folds, n_jobs=n_jobs_seguro(),
+            previo=None if completa else meta_anterior["hiperparametros"]
         )
     except Exception as e:
         if not silencioso:
@@ -196,13 +211,14 @@ def _entrenar_una_red(X, y, archivo_destino, etiqueta, silencioso):
         return False
 
     if score_nuevo < SCORE_MINIMO_UTILIZABLE:
+        anotar_intento(archivo_destino, huella, False)
         if not silencioso:
             print(f"Arché: [{etiqueta}] entrenó, pero su precisión ({score_nuevo:.0%}) "
                   f"es demasiado baja para confiar en ella todavía.")
         return False
 
-    meta_anterior = _metadata_anterior(archivo_destino)
     if not _vale_la_pena_reemplazar(meta_anterior, score_nuevo, len(X), sorted(set(y.tolist()))):
+        anotar_intento(archivo_destino, huella, False)
         if not silencioso:
             print(f"Arché: [{etiqueta}] el modelo nuevo ({score_nuevo:.0%}, {len(X)} ejemplos) "
                   f"es peor que el actual ({meta_anterior['score']:.0%}, "
@@ -217,10 +233,12 @@ def _entrenar_una_red(X, y, archivo_destino, etiqueta, silencioso):
         "rasgos_texto": VERSION_RASGOS,
         "votacion": peso_lineal > 0,
         "peso_lineal": peso_lineal,
+        "busqueda_completa": _hoy() if completa else meta_anterior.get("busqueda_completa"),
         "hiperparametros": hiperparametros_limpios,
         "clases": sorted(set(y.tolist())),
     }
     guardar_paquete(archivo_destino, modelo_nuevo, metadata, codificador)
+    anotar_intento(archivo_destino, huella, True)
 
     if not silencioso:
         print(f"Arché: [{etiqueta}] actualizado. Precisión: {score_nuevo:.0%} "
@@ -228,7 +246,7 @@ def _entrenar_una_red(X, y, archivo_destino, etiqueta, silencioso):
     return True
 
 
-def entrenar_jerarquico(silencioso=False):
+def entrenar_jerarquico(silencioso=False, forzar=False, saltadas=None):
     """
     Entrena TODO el árbol: la red de dominio y, para cada dominio,
 
@@ -241,6 +259,10 @@ def entrenar_jerarquico(silencioso=False):
     Un dominio/subdominio sin datos suficientes simplemente no se
     entrena todavía -- no hace fallar al resto.
 
+    Solo entrena las redes cuyos datos cambiaron desde su último intento
+    (ver clasificador.hace_falta_entrenar); forzar=True las rehace todas.
+    Si se pasa una lista en `saltadas`, se le agregan las que se saltearon.
+
     Devuelve un dict {clave: bool} con qué se actualizó en esta corrida.
     """
     from core.IA.aprendizaje import cargar
@@ -250,7 +272,7 @@ def entrenar_jerarquico(silencioso=False):
 
     X_dom, y_dom = _preparar_dataset_dominio(datos)
     resultado["dominio"] = _entrenar_una_red(
-        X_dom, y_dom, ARCHIVO_MODELO_DOMINIO, "red de dominio", silencioso
+        X_dom, y_dom, ARCHIVO_MODELO_DOMINIO, "red de dominio", silencioso, forzar, saltadas
     )
 
     for nombre_dominio in dominios.nombres_de_dominios():
@@ -258,7 +280,7 @@ def entrenar_jerarquico(silencioso=False):
             X_sub, y_sub = _preparar_dataset_subdominio(datos, nombre_dominio)
             resultado[f"{nombre_dominio} (subdominios)"] = _entrenar_una_red(
                 X_sub, y_sub, _archivo_subdominio(nombre_dominio),
-                f"subdominios de '{nombre_dominio}'", silencioso
+                f"subdominios de '{nombre_dominio}'", silencioso, forzar, saltadas
             )
             for subdominio, ids_subdominio in dominios.subdominios_de(nombre_dominio).items():
                 if len(ids_subdominio) < 2:
@@ -266,13 +288,13 @@ def entrenar_jerarquico(silencioso=False):
                 X_int, y_int = _preparar_dataset_intencion_en_subdominio(datos, subdominio)
                 resultado[f"{nombre_dominio}.{subdominio}"] = _entrenar_una_red(
                     X_int, y_int, _archivo_submodelo_sub(nombre_dominio, subdominio),
-                    f"red de '{nombre_dominio}.{subdominio}'", silencioso
+                    f"red de '{nombre_dominio}.{subdominio}'", silencioso, forzar, saltadas
                 )
         else:
             X_int, y_int = _preparar_dataset_intencion(datos, nombre_dominio)
             resultado[nombre_dominio] = _entrenar_una_red(
                 X_int, y_int, _archivo_submodelo(nombre_dominio),
-                f"red de '{nombre_dominio}'", silencioso
+                f"red de '{nombre_dominio}'", silencioso, forzar, saltadas
             )
 
     if not silencioso:

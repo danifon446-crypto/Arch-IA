@@ -657,6 +657,7 @@ _FORMATO = (
     "con tildes y espacios), sácala SIEMPRE con las ayudas que Arché ya trae (no las definas ni las importes): \n"
     "_ruta_de(texto, ('.pdf', '.docx')) devuelve UNA ruta (o None) y _rutas_de(texto) devuelve todas, en orden; \n"
     "Para una CARPETA (que no lleva extensión) usa _carpeta_de(texto) (una) o _carpetas_de(texto) (todas), igual de robustas; "
+    "para EL DATO que hay que usar (un enlace, un texto a poner, un nombre) usa _dato_de(texto): devuelve solo eso, con sus mayúsculas y tildes («genera un qr de https://x.com» -> «https://x.com», «con el texto Hola» -> «Hola»); _dato_de NO sabe si la orden es para ti: antes comprueba que hable de lo tuyo y si no, devuelve None; "
     "ya respetan las mayúsculas, las tildes, los espacios y la puntuación final. NO busques la ruta con tu propia \n"
     "expresión regular, NO exijas comillas y NO pases la frase a minúsculas antes de sacarla (minúsculas solo para \n"
     "entender qué te piden). Lo que imprimas con print() se descarta: la respuesta es lo que devuelve ejecutar().\n"
@@ -930,6 +931,31 @@ def _arche_ayudas():
                     return arreglado
         return t
 
+    def _dato_de(texto):
+        """EL DATO que la persona quiere usar (un enlace, un texto, un número), tal cual lo escribió y sin las palabras
+        de la orden: «genera un qr de https://x.com» -> «https://x.com»; «hazme un qr con el texto Hola Mundo» ->
+        «Hola Mundo»; «un qr que diga "Feliz día"» -> «Feliz día». None si no se ve ninguno."""
+        t = str(texto).strip()
+        m = re.search(r"(?:https?://|www\.)\S+", t, re.I)
+        if m:
+            return m.group(0).rstrip(".,;:)»\"'")
+        m = re.search(r"[«\"“']([^»\"”']+)[»\"”']", t)
+        if m and m.group(1).strip():
+            return m.group(1).strip()
+        # «texto» / «el texto» sueltos solo valen con dos puntos («el texto: Hola», lo atrapa el de abajo):
+        # sin ellos, «convierte este texto a voz» daba «a voz» y «lee el texto del pdf» daba «del pdf».
+        m = re.search(r"\b(?:con\s+(?:el|la)\s+(?:texto|mensaje|frase|nombre|n[uú]mero|dato)|que\s+diga|que\s+ponga)"
+                      r"\s*:?\s+(.+)$", t, re.I)
+        if m and m.group(1).strip():
+            return m.group(1).strip().rstrip(".")
+        m = re.search(r":\s+(.+)$", t)      # con espacio después: «a las 10:30» no es un dato «30»
+        if m and m.group(1).strip():
+            return m.group(1).strip().rstrip(".")
+        m = re.search(r"\s(?:de|con|para)\s+(.+)$", t, re.I)
+        if m and m.group(1).strip():
+            return m.group(1).strip().rstrip(".")
+        return None
+
     def envolver(f):
         def envuelta(*a, **k):
             ruido = io.StringIO()                # avisos de las librerías: no son la respuesta
@@ -940,10 +966,10 @@ def _arche_ayudas():
         envuelta.__doc__ = f.__doc__
         return envuelta
 
-    return _rutas_de, _ruta_de, _ruta_ajena, _carpetas_de, _carpeta_de, _texto_limpio, envolver
+    return _rutas_de, _ruta_de, _ruta_ajena, _carpetas_de, _carpeta_de, _dato_de, _texto_limpio, envolver
 
 
-_rutas_de, _ruta_de, _ruta_ajena, _carpetas_de, _carpeta_de, _texto_limpio, _envolver_ayudas = _arche_ayudas()
+_rutas_de, _ruta_de, _ruta_ajena, _carpetas_de, _carpeta_de, _dato_de, _texto_limpio, _envolver_ayudas = _arche_ayudas()
 ejecutar = _envolver_ayudas(ejecutar)
 '''
 
@@ -1396,8 +1422,8 @@ def _problema_de_uso(codigo, tema=None):
       3. que responda texto para una persona (no JSON, listas ni diccionarios).
     '' si está bien; si no, qué corregir."""
     from core import evolucion as evo
-    claves = set().union(set(), *(evo._claves_de(p) for p in _palabras_de_habilidad(codigo)))
-    if tema and claves and not (evo._claves_de(_tema_de_orden(tema) or tema) & claves):
+    claves = set().union(set(), *(evo._raices_de(p) for p in _palabras_de_habilidad(codigo)))
+    if tema and claves and not (evo._raices_de(_tema_de_orden(tema) or tema) & claves):
         sugeridas = ", ".join(sorted(evo._claves_de(_tema_de_orden(tema) or tema))[:6])
         return (f"sus PALABRAS no tienen ninguna palabra de lo que se pidió («{tema}»), así que Arché nunca la "
                 f"llamaría. Pon en PALABRAS palabras SUELTAS que la persona diría, por ejemplo: {sugeridas}")
@@ -1440,7 +1466,7 @@ def _problema_de_uso(codigo, tema=None):
     for orden, (tipo, valor) in zip(_ORDENES_AJENAS, resultados):
         if tipo == "str" and valor.strip():
             return (f"contestó la orden «{orden}», que no es para ella (respondió «{valor.strip()[:60]}»). Revisa que "
-                    "la orden sea de lo tuyo y saca de ella SOLO el dato que necesitas; si no es para ti, devuelve None")
+                    "la orden sea de lo tuyo: la PRIMERA línea de ejecutar() debe ser `if not any(p in texto.lower() for p in PALABRAS): return None` (con PALABRAS propias de tu tema, no genéricas como «genera» o «crea»), y después saca SOLO el dato que necesitas")
     return ""
 
 

@@ -62,6 +62,7 @@ _modelo = None   # singleton, se carga solo una vez
 MAX_RECIENTES = 512
 _recientes = collections.OrderedDict()
 _candado_recientes = threading.Lock()
+_candado_modelo = threading.Lock()
 _config = None
 
 
@@ -120,10 +121,13 @@ def _cargar_modelo():
     global _modelo
 
     if _modelo is None:
-        cfg = leer_config()
-        print(f"Arché: Cargando modelo de embeddings '{cfg['nombre']}' (solo la primera vez)...")
-        _modelo = cargar_modelo_por_nombre(cfg["modelo"])
-        print("Arché: Modelo de embeddings listo.")
+        # varios hilos de fondo (guardián, avisos...) pueden pedirlo a la vez: que lo cargue uno solo
+        with _candado_modelo:
+            if _modelo is None:
+                cfg = leer_config()
+                print(f"Arché: Cargando modelo de embeddings '{cfg['nombre']}' (solo la primera vez)...")
+                _modelo = cargar_modelo_por_nombre(cfg["modelo"])
+                print("Arché: Modelo de embeddings listo.")
 
     return _modelo
 

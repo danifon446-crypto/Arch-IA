@@ -563,13 +563,35 @@ def fijar_arranque(activo):
                  "rem Lo creó Arché. Bórralo para que no arranque solo con Windows.\r\n"
                  f'cd /d "{carpeta_arche}"\r\n'
                  + orden)
+    # cmd lee el .bat con la página de códigos OEM (850 en español), no con la ANSI (1252):
+    # con «mbcs» la «é» de «Arché» se leía como «Ú» y el «cd» fallaba, así que Arché nunca
+    # arrancaba sola. Si la ruta trae una letra que OEM no tiene, se usa la ruta corta 8.3.
+    codificacion = "oem" if sys.platform == "win32" else "utf-8"
+    try:
+        contenido.encode(codificacion)
+    except UnicodeEncodeError:
+        contenido = contenido.replace(carpeta_arche, _ruta_corta(carpeta_arche)) \
+                             .replace(python, _ruta_corta(python))
     try:
         os.makedirs(os.path.dirname(ruta), exist_ok=True)
-        with open(ruta, "w", encoding="mbcs" if sys.platform == "win32" else "utf-8") as fh:
+        # newline="": el texto ya trae \r\n (si no, quedaba \r\r\n)
+        with open(ruta, "w", encoding=codificacion, errors="replace", newline="") as fh:
             fh.write(contenido)
         return True
     except OSError:
         return False
+
+
+def _ruta_corta(ruta):
+    """Ruta 8.3 de Windows (solo letras ASCII), o la misma si no se puede obtener."""
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.kernel32.GetShortPathNameW(ruta, buf, len(buf)):
+            return buf.value
+    except Exception:
+        pass
+    return ruta
 
 
 # =================================================================================================

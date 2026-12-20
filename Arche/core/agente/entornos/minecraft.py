@@ -142,10 +142,12 @@ class EntornoMinecraft(Entorno):
         if not self.puente_instalado():
             raise ErrorPuente("falta instalar el puente de Minecraft (necesita Node.js). Escribe: agente instala puente minecraft")
         try:
-            self._proceso = subprocess.Popen(
-                ["node", "bot.js", "--puerto", str(int(self.cfg["puerto_puente"]))], cwd=CARPETA_PUENTE,
-                stdout=subprocess.DEVNULL, stderr=open(config.ruta("puente_minecraft.log"), "ab"),
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            # el hijo hereda su propia copia del archivo: aquí se puede cerrar enseguida
+            with open(config.ruta("puente_minecraft.log"), "ab") as registro:
+                self._proceso = subprocess.Popen(
+                    ["node", "bot.js", "--puerto", str(int(self.cfg["puerto_puente"]))], cwd=CARPETA_PUENTE,
+                    stdout=subprocess.DEVNULL, stderr=registro,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except FileNotFoundError:
             raise ErrorPuente("no encuentro Node.js. Instálalo desde nodejs.org (versión 18 o más) y vuelve a intentar") from None
         for _ in range(40):

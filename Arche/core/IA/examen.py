@@ -34,14 +34,9 @@ avanzar de nivel o reforzar lo que fallo.
     cambios de codigo. Un fallo de examen es solo informacion: no hay
     riesgo de romper nada, así que no hace falta tu OK cada vez.
 
-IMPORTANTE -- una pieza que todavia falta conectar:
-  Para poder EVALUAR una frase nueva contra el clasificador, hace
-  falta convertirla en el mismo tipo de embedding que se uso para
-  entrenar. Ese calculo vive en core/IA/aprendizaje.py, que todavia no
-  vi -- _obtener_embedding_por_defecto() intenta encontrarlo solo
-  (prueba nombres comunes) y, si no lo encuentra, avisa con un mensaje
-  claro en vez de fallar en silencio o inventar un import que no
-  existe. Pasame aprendizaje.py para conectarlo del todo.
+  Cuidado con el refuerzo (reforzar_fallo): las tacticas enganosas
+  (TACTICAS_ENGANOSAS) solo se aprenden si la nube confirmo la frase, y
+  todo pasa por el control de calidad (calidad_ejemplos.py).
 
 Requiere lo mismo que clasificador_jerarquico.py (scikit-learn, numpy,
 imbalanced-learn) mas Ollama para generar los ejercicios.
@@ -487,6 +482,40 @@ def _obtener_embedding_por_defecto(texto):
     return calcular_embedding(_normalizar_como_aprendizaje(texto))
 
 
+# Tacticas que fabrican frases A PROPOSITO enganosas (ambiguas, con distractor, que
+# cambian de tema o niegan). Sirven para EXAMINAR, pero como dato de entrenamiento
+# solo si la nube confirmo que de verdad piden esa intencion: sin confirmar, una
+# "frase ambigua" fallada entraba a las redes con una etiqueta dudosa y las ensuciaba.
+TACTICAS_ENGANOSAS = {"frase_ambigua", "distractor", "cambio_dominio", "negacion_inversion"}
+
+
+def reforzar_fallo(ejercicio, confirmada=None, silencioso=True):
+    """
+    Pieza 6: aprende de un ejercicio fallado. Devuelve True si lo aprendio.
+      - tactica enganosa sin confirmacion de la nube -> no se aprende
+      - pasa por el control de calidad (calidad_ejemplos.filtrar): si la frase
+        en significado es de OTRA intencion, o repite algo que ya sabe, no entra
+    """
+    if ejercicio.get("tactica") in TACTICAS_ENGANOSAS and confirmada is not True:
+        return False
+    frase, intencion = ejercicio["frase"], ejercicio["intencion_correcta"]
+    try:
+        from core.IA import calidad_ejemplos
+        buenas, _ = calidad_ejemplos.filtrar([frase], intencion)
+        if not buenas:
+            return False
+    except Exception:
+        pass
+    try:
+        from core.IA import aprendizaje
+        aprendizaje.aprender(frase, intencion, "", fuente="examen")
+        return True
+    except Exception as e:
+        if not silencioso:
+            print(f"Arché (examen): no pude reforzar el fallo automáticamente ({e}).")
+        return False
+
+
 def rendir_examen(dominio=None, cantidad=CANTIDAD_POR_RONDA, obtener_embedding=None, silencioso=False):
     """
     Ronda de examen sobre UN dominio (el más atrasado si no se
@@ -524,21 +553,16 @@ def rendir_examen(dominio=None, cantidad=CANTIDAD_POR_RONDA, obtener_embedding=N
         flojo = acierto_crudo and (confianza or 0) < confianza_minima(nivel)
         acierto = acierto_crudo and not flojo
 
-        if not acierto_crudo and confirmar_con_la_nube(ejercicio["frase"], ejercicio["intencion_correcta"]) is False:
-            # la nube dice que la frase generada no pedia eso: ejercicio malo, no cuenta ni se aprende
-            continue
+        confirmada = None
+        if not acierto_crudo:
+            confirmada = confirmar_con_la_nube(ejercicio["frase"], ejercicio["intencion_correcta"])
+            if confirmada is False:
+                # la nube dice que la frase generada no pedia eso: ejercicio malo, no cuenta ni se aprende
+                continue
         registrar_resultado(progreso, dominio, acierto)
 
         if not acierto:
-            try:
-                from core.IA import aprendizaje
-                aprendizaje.aprender(
-                    ejercicio["frase"], ejercicio["intencion_correcta"], "",
-                    fuente="examen",
-                )
-            except Exception as e:
-                if not silencioso:
-                    print(f"Arché (examen): no pude reforzar el fallo automáticamente ({e}).")
+            reforzar_fallo(ejercicio, confirmada, silencioso=silencioso)
 
         detalle.append({**ejercicio, "predicho": accion_predicha, "acierto": acierto, "flojo": flojo,
                         "confianza": confianza})

@@ -34,6 +34,8 @@ let recipe = null // clase Recipe de prismarine-recipe (se crea al conectar)
 let movimientos = null
 let ocupado = false
 let cancelado = false
+let enMundo = false // true entre 'spawn' y 'end'
+const enLinea = () => !!(bot && bot.entity && enMundo)
 const eventos = []
 
 function evento (texto) {
@@ -352,6 +354,7 @@ async function accionCraftear ({ item, cantidad = 1 }) {
   throw new ErrorAccion(diagnosticoCraft(item, principal))
 }
 
+const LIQUIDOS = new Set(['water', 'lava', 'bubble_column'])
 const VECINOS = [new Vec3(0, -1, 0), new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1), new Vec3(0, 1, 0)]
 
 function puntoLibreCerca () {
@@ -360,7 +363,9 @@ function puntoLibreCerca () {
     const p = base.offset(dx, 0, dz)
     const aqui = bot.blockAt(p)
     const suelo = bot.blockAt(p.offset(0, -1, 0))
-    if (aqui && aqui.name === 'air' && suelo && suelo.boundingBox === 'block') return p
+    // aire, cave_air o hierba baja: cualquier hueco sin colisión que no sea líquido
+    const libre = aqui && aqui.boundingBox === 'empty' && !LIQUIDOS.has(aqui.name)
+    if (libre && suelo && suelo.boundingBox === 'block') return p
   }
   return null
 }
@@ -369,7 +374,7 @@ async function accionColocar ({ bloque, x, y, z }) {
   const it = itemEnInventario(bloque)
   if (!it) throw new ErrorAccion(`No tienes ${bloque} en el inventario.`)
   let destino
-  if (x !== undefined && y !== undefined && z !== undefined) destino = new Vec3(x, y, z)
+  if (x != null && y != null && z != null) destino = new Vec3(Number(x), Number(y), Number(z))
   else {
     destino = puntoLibreCerca()
     if (!destino) throw new ErrorAccion('No encuentro un lugar libre junto a mí para colocarlo. Muévete a un sitio más despejado.')
@@ -437,11 +442,18 @@ async function accionAtacar ({ entidad, cantidad = 1 }) {
   return { ok: true, mensaje: `Derroté ${derrotados} ${entidad}(s).`, datos: { derrotados } }
 }
 
+const COMIDA_MALA = new Set(['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'chicken'])
+
 async function accionComer () {
   if (bot.food >= 20) return { ok: true, mensaje: 'No tengo hambre (20/20).' }
   const comidas = bot.inventory.items().filter((i) => bot.registry.foodsByName[i.name])
   if (!comidas.length) throw new ErrorAccion('No tengo comida en el inventario. Consigue carne (atacar cow/pig/chicken) o manzanas/pan.')
-  comidas.sort((a, b) => bot.registry.foodsByName[b.name].foodPoints - bot.registry.foodsByName[a.name].foodPoints)
+  // lo que envenena o da hambre va al final: solo se come si no queda otra cosa
+  const valor = (it) => bot.registry.foodsByName[it.name].foodPoints - (COMIDA_MALA.has(it.name) ? 100 : 0)
+  comidas.sort((a, b) => valor(b) - valor(a))
+  if (COMIDA_MALA.has(comidas[0].name) && bot.food > 6) {
+    throw new ErrorAccion(`Solo tengo ${comidas[0].name}, que hace daño o da más hambre; no lo como hasta que el hambre baje de 7. Consigue comida mejor.`)
+  }
   await bot.equip(comidas[0], 'hand')
   await bot.consume()
   return { ok: true, mensaje: `Comí ${comidas[0].name}. Hambre: ${bot.food}/20.` }
@@ -554,7 +566,7 @@ function escanear () {
 }
 
 function estado (ligero) {
-  if (!bot || !bot.entity) return { ok: false, mensaje: 'El bot no está conectado a ningún mundo.' }
+  if (!enLinea()) return { ok: false, mensaje: 'El bot no está conectado a ningún mundo.' }
   const base = { ok: true, inventario: inventarioPlano() }
   if (ligero) return base
   const yo = bot.entity.position
@@ -588,6 +600,7 @@ function desconectar () {
   if (bot) {
     try { bot.removeAllListeners(); bot.quit() } catch (e) { /* ya estaba cerrado */ }
     bot = null
+    enMundo = false
   }
 }
 
@@ -612,6 +625,7 @@ function conectar ({ host, puerto, usuario, version, auth }) {
       recipe = require('prismarine-recipe')(b.registry).Recipe
       movimientos = new Movements(b)
       movimientos.allowSprinting = true
+      enMundo = true
       evento('Entré al mundo.')
       try { await Promise.race([b.waitForChunksToLoad(), dormir(10000)]) } catch (e) { /* seguimos igual */ }
       fin({ ok: true, mensaje: `Conectado como ${b.username} en ${opciones.host}:${opciones.port} (versión ${b.version}).` })
@@ -624,8 +638,19 @@ function conectar ({ host, puerto, usuario, version, auth }) {
     })
     b.on('kicked', (razon) => { evento('Me expulsaron: ' + String(razon).slice(0, 80)); fin({ ok: false, mensaje: 'El servidor me expulsó: ' + String(razon).slice(0, 120) }) })
     b.on('error', (e) => fin({ ok: false, mensaje: 'Error de conexión: ' + (e.message || e) }))
-    b.on('end', () => { evento('Se cerró la conexión.'); fin({ ok: false, mensaje: 'Se cerró la conexión antes de entrar.' }) })
-    b.on('messagestr', (m) => { if (m && !m.includes(b.username)) evento('Chat: ' + m.slice(0, 80)) })
+    b.on('end', () => {
+      evento('Se cerró la conexión.')
+      fin({ ok: false, mensaje: 'Se cerró la conexión antes de entrar.' })
+      // sin esto /ping seguía diciendo "conectado" (bot.entity queda puesto) tras una expulsión o cierre
+      if (bot === b) { enMundo = false; cancelado = true }
+    })
+    // Guarda el chat de los demás (incluidos los mensajes que nombran al bot, que suelen ser órdenes);
+    // solo descarta lo que escribió el propio bot.
+    b.on('messagestr', (m, posicion) => {
+      if (!m || posicion === 'game_info') return
+      if (m.startsWith(`<${b.username}>`)) return
+      evento('Chat: ' + m.slice(0, 120))
+    })
   })
 }
 
@@ -647,7 +672,7 @@ function leerCuerpo (req) {
 }
 
 async function ejecutarAccion ({ nombre, args }) {
-  if (!bot || !bot.entity) return { ok: false, mensaje: 'El bot no está conectado a ningún mundo.' }
+  if (!enLinea()) return { ok: false, mensaje: 'El bot no está conectado a ningún mundo.' }
   const fn = ACCIONES[nombre]
   if (!fn) return { ok: false, mensaje: `Acción desconocida: ${nombre}.` }
   if (ocupado) return { ok: false, mensaje: 'Todavía estoy ocupado con otra acción.' }
@@ -703,7 +728,7 @@ function conocimiento (version) {
 const servidor = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
   try {
-    if (req.method === 'GET' && url.pathname === '/ping') return responder(res, 200, { ok: true, conectado: !!(bot && bot.entity) })
+    if (req.method === 'GET' && url.pathname === '/ping') return responder(res, 200, { ok: true, conectado: enLinea() })
     if (req.method === 'GET' && url.pathname === '/estado') {
       const t0 = Date.now()
       const e = estado(url.searchParams.get('ligero') === '1')
@@ -716,6 +741,7 @@ const servidor = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/detener') {
       cancelado = true
       if (bot && bot.pathfinder) bot.pathfinder.stop()
+      if (bot && bot.targetDigBlock) { try { bot.stopDigging() } catch (e) { /* nada */ } }
       if (bot) { try { bot.clearControlStates() } catch (e) { /* nada */ } }
       return responder(res, 200, { ok: true, mensaje: 'Detenido.' })
     }

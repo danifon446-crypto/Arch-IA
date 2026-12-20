@@ -204,6 +204,14 @@ def proponer(n=6):
         if not ya_hecho(c["tema"], h):
             lista.append({"tema": c["tema"], "categoria": c["categoria"], "alcance": c["alcance"],
                           "origen": "comentarios (%d)" % c.get("veces", 1)})
+    try:                                                # ideas del analista de estadísticas (lo que mejor funciona)
+        from .estadisticas import ideas_guardadas
+        for i in ideas_guardadas():
+            if not ya_hecho(i["tema"], h) and not any(_parecido(i["tema"], x["tema"]) >= 0.72 for x in lista):
+                lista.append({"tema": i["tema"], "categoria": i.get("categoria", "otro"), "alcance": "Global",
+                              "origen": "lo que funciona"})
+    except Exception:
+        pass
     for tema, cat, alc in BANCO:
         if not ya_hecho(tema, h) and not any(_parecido(tema, x["tema"]) >= 0.72 for x in lista):
             lista.append({"tema": tema, "categoria": cat, "alcance": alc, "origen": "banco"})

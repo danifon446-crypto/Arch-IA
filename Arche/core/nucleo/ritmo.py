@@ -254,7 +254,8 @@ def momento_para(tipo, momento=None, esta_presente=None):
     fija = _hora_fija(tipo)
     if tipo == "matutino":
         desde = fija if fija is not None else max(5 * 60, inicio_habitual(momento) - 30)
-        return desde <= ahora_min <= 15 * 60
+        hasta = 15 * 60 if fija is None else max(15 * 60, min(fija + 6 * 60, 23 * 60 + 59))
+        return desde <= ahora_min <= hasta
     if tipo == "nocturno":
         desde = fija if fija is not None else max(19 * 60, fin_habitual(momento) - 30)
         return ahora_min >= desde

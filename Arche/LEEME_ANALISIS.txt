@@ -1,0 +1,43 @@
+ANÁLISIS DE VIDEOS, PÁGINAS Y DOCUMENTOS — lo nuevo
+===================================================
+
+Todo vive en core/analisis/ y se conecta a main.py con aplicar_parche_analisis.py (ya aplicado;
+respaldo: main_antes_analisis_FECHA.py).
+
+QUÉ LE PUEDES DAR
+  analiza https://www.youtube.com/watch?v=...     YouTube: usa los subtítulos (rápido, ~10 s)
+  analiza https://www.tiktok.com/...               TikTok, Instagram, Vimeo, X, Facebook...: baja SOLO el audio
+                                                   y lo escucha en tu PC (Whisper)
+  analiza https://una-pagina.com/articulo          páginas y PDFs con enlace (sin menús ni referencias)
+  analiza C:\ruta\video.mp4                        videos, audios, PDF, Word, txt, .srt de tu PC
+  analiza el video clase 3 / el pdf contrato       lo busca por nombre en Descargas, Videos, Escritorio, Documentos
+  analiza el último video                          el más reciente
+  analiza lo que copié                             el enlace o la ruta del portapapeles
+  resume ... / idea central de ...                 versión corta
+  analiza ... enfocándote en <tema>                pone la lupa donde quieras
+
+QUÉ TE DEVUELVE
+  idea central · en 30 segundos · ideas clave con el MINUTO · frases para citar · para qué te sirve
+  · cómo está hecho (en videos de tu PC: cortes por minuto) · ojo crítico · metáfora · el tuit
+  · pregunta para pensar · ¿vale la pena verlo entero?
+  + un informe HTML («abre el informe») donde cada minuto es un enlace que abre el video justo ahí.
+
+DESPUÉS
+  pregúntale al video <pregunta> · hazme un quiz · ideas para shorts · explícamelo fácil
+  · mapa mental del video · abogado del diablo · plan de acción del video · frases del video
+  · conceptos del video · compara con <enlace o ruta> · transcripción del video · mis análisis
+  ayuda del análisis -> todo
+
+CON QUÉ PIENSA
+  Con la nube de Arché (Groq/Gemini/Claude). Groq gratis tiene 100 pedidos al día por modelo; si se
+  acaba, Arché sigue con Ollama en tu PC (más lento y menos fino). Para tener más cupo: agrega una
+  clave gratis de Gemini a la nube de Arché (queda de respaldo automático).
+  Sin nube, con un modelo chico va mejor:  ollama pull qwen2.5:3b
+  Para elegir otro: Database/analisis/config.json -> {"modelo_local": "nombre"}
+
+DÓNDE QUEDA
+  Database/analisis/<fecha>_<título>/  -> informe.html, informe.txt, contenido.json, analisis.json
+
+PRUEBAS
+  python prueba_analisis.py   -> 21/21
+  python seguridad.py sellar  -> (tú, en la terminal) para que el guardián apruebe los archivos nuevos

@@ -245,7 +245,11 @@ def importar_ejemplos(ruta=None, silencioso=False):
     if not silencioso:
         print(f"Arché: Carga de ejemplos lista en {time.time() - t_ini:.0f}s.", flush=True)
 
-    if not rechazados:
+    # Una línea con formato malo o con una intención que no existe va a fallar SIEMPRE igual: no
+    # deja el archivo pendiente (si no, el piloto lo recargaba entero y reentrenaba cada 2 h).
+    # Al corregirla el archivo cambia de huella y vuelve a entrar. Solo un error pasajero al
+    # aprender (archivo bloqueado, etc.) lo deja pendiente para reintentar.
+    if not any(str(motivo).startswith("error al aprender") for _, motivo in rechazados):
         marcar_importado(ruta)
 
     if agregados:

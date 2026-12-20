@@ -58,6 +58,8 @@ IMAGINACIÓN
   imagina: <plan> · qué pasaría si <algo> · piensa a fondo: <pregunta> · qué imaginaste
 CRONISTA
   ponme al día · fracaso del día · cuéntame un fracaso de <tema> · cuéntame más de la N
+  noticias del día (Colombia, mundo, tecnología e IA, economía y bolsa) · cómo va la bolsa
+  mi bolsa · agrega TSLA a mi bolsa · quita bitcoin de mi bolsa
   resumen de hoy · lecciones · se parece a algún fracaso: <idea>
   mis noticias · agrega X a mis noticias · quita X de mis noticias
   tu ritmo · dame las noticias a las 7 · noticias a tu ritmo · resúmenes apagados

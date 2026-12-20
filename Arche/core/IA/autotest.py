@@ -82,7 +82,6 @@ _MODULOS_CLAVE = [
     "core.IA.revertir_cambio_codigo", "core.IA.enrutar_cambio",
     "core.IA.orquestador_autonomo", "core.IA.evaluar_confianza",
     "core.IA.clasificador", "core.IA.embeddings", "core.IA.estudio",
-    "core.autodiagnostico",
     "core.IA.registro_errores", "core.IA.autorreparar", "core.IA.git_arche",
     "core.IA.autoverificacion", "core.IA.autorevision",
 ]

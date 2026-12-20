@@ -63,12 +63,14 @@ def _reentrenar_si_corresponde():
         json.dump(meta, f)
 
 
-def reentrenar_ahora():
+def reentrenar_ahora(forzar=False):
     """
     Reentrena YA, una sola vez, el clasificador de siempre y el jerárquico,
     e imprime UNA línea de resumen (en vez de una por cada red). Lo usan
     tanto el reentreno automático (cada UMBRAL_REENTRENO ejemplos) como
     'importar ejemplos', que carga muchos de golpe y reentrena al final.
+
+    Solo rehace las redes cuyos datos cambiaron (forzar=True: todas).
     """
     import warnings
     # Con pocos ejemplos, sklearn avisa "The least populated class in y has
@@ -76,23 +78,36 @@ def reentrenar_ahora():
     # activan hasta tener datos) y el resumen de abajo ya lo cuenta.
     warnings.filterwarnings("ignore", message="The least populated class", category=UserWarning)
 
+    algo_cambio = False
     try:
         from core.IA.clasificador import entrenar
-        entrenar(silencioso=True)
+        algo_cambio = bool(entrenar(silencioso=True, forzar=forzar))
     except Exception as e:
         print(f"Arché: No se pudo reentrenar el clasificador ({e}).")
 
     try:
         from core.IA.clasificador_jerarquico import entrenar_jerarquico
-        resultado = entrenar_jerarquico(silencioso=True)
+        saltadas = []
+        resultado = entrenar_jerarquico(silencioso=True, forzar=forzar, saltadas=saltadas)
         actualizadas = sum(1 for ok in resultado.values() if ok)
-        sin_cambios = len(resultado) - actualizadas
+        algo_cambio = algo_cambio or actualizadas > 0
+        sin_cambios = len(resultado) - actualizadas - len(saltadas)
         print(f"Arché: Reentrené las redes: {actualizadas} actualizada(s), {sin_cambios} sin cambios "
-              f"(se conserva el modelo actual o todavía faltan ejemplos; 'próximos pasos' te dice cuáles).")
+              f"(se conserva el modelo actual o todavía faltan ejemplos), {len(saltadas)} salteada(s) "
+              f"porque sus ejemplos no cambiaron.")
     except ImportError:
         pass  # el clasificador jerárquico es opcional, todavía puede no estar instalado
     except Exception as e:
         print(f"Arché: No se pudo reentrenar el clasificador jerárquico ({e}).")
+
+    # Si cambió alguna red, su confianza puede haber cambiado de "carácter":
+    # se vuelve a medir contra el examen fijo (ver calibracion.py).
+    try:
+        if algo_cambio:
+            from core.IA.calibracion import calibrar
+            calibrar(silencioso=True)
+    except Exception as e:
+        print(f"Arché: No se pudo recalibrar la confianza de las redes ({e}).")
 
     try:
         with open(ARCHIVO_META, "w", encoding="utf-8") as f:
@@ -162,6 +177,12 @@ def cargar(estricto=False):
             raise
         return []
     except Exception:
+        # Lo mismo con un archivo roto o a medio escribir (JSON inválido): antes
+        # devolvía [] AUNQUE fuera estricto, y quien carga para ESCRIBIR (aprender,
+        # memoria en la nube, compartir...) guardaba esa lista vacía + lo nuevo,
+        # borrando todo lo aprendido. Para escribir, mejor fallar que borrar.
+        if estricto:
+            raise
         return []
 
 
@@ -469,7 +490,7 @@ def _predecir_con_clasificador(vector_pregunta, texto=None):
         from core.IA.clasificador_jerarquico import predecir_jerarquico
         accion, confianza, _dominio = predecir_jerarquico(vector_pregunta, texto=texto)
         if accion is not None:
-            return accion, confianza
+            return accion, _calibrada("jerarquico", confianza)
     except ImportError:
         pass  # el jerárquico es opcional, todavía puede no estar instalado
     except Exception:
@@ -477,9 +498,20 @@ def _predecir_con_clasificador(vector_pregunta, texto=None):
 
     try:
         from core.IA.clasificador import predecir
-        return predecir(vector_pregunta, texto=texto)
+        accion, confianza = predecir(vector_pregunta, texto=texto)
+        return accion, _calibrada("principal", confianza)
     except Exception:
         return None, 0.0
+
+
+def _calibrada(fuente, confianza):
+    """Confianza cruda -> probabilidad real de acertar (ver calibracion.py),
+    para que CONFIANZA_VETO / CONFIANZA_RESCATE signifiquen lo que dicen."""
+    try:
+        from core.IA.calibracion import aplicar
+        return aplicar(fuente, confianza)
+    except Exception:
+        return confianza
 
 
 # Segunda opinión de la red (ver _resolver_semantico).

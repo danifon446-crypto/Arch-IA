@@ -353,6 +353,115 @@ try:
         _, salida = callado(autonomia.manejar, "que hiciste por tu cuenta")
         prueba("registro: 'qué hiciste por tu cuenta' lo muestra", "no salió" in salida)
 
+    # ------------------------------------------------ ideas nuevas
+    print("8) autonomia: ideas nuevas")
+    autonomia.ARCHIVO = os.path.join(CARPETA, "autonomia4.json")
+    ejecutadas = []
+
+    def ej(cmd):
+        ejecutadas.append(cmd)
+        return True
+
+    def limpio():
+        autonomia._guardar({})
+        autonomia._pendiente = None
+        autonomia._estado["ultimo_aviso"].clear()
+        autonomia._estado.update(cargando=None, ausente=False, mientras_fuera=[])
+        ejecutadas.clear()
+
+    with mock.patch.object(autonomia, "configuracion", Cfg), mock.patch.object(autonomia, "_ejecutar", ej):
+        Cfg.datos["autonomia"] = "avisos"
+
+        # 1) juntar habitos parecidos
+        limpio()
+        t = datetime.datetime(2026, 12, 1, 9, 0)
+        for i, cmd in enumerate(["abre la interfaz", "abre la interfaz", "abre interfaz", "Abrir la interfaz"]):
+            autonomia.registrar(cmd, t + datetime.timedelta(days=i))
+        habitos = autonomia._cargar()["habitos"]
+        prueba("juntar: 4 formas de 'abre la interfaz' son UN hábito", (len(habitos), len(habitos["abre interfaz"]["usos"])), (1, 4))
+        prueba("juntar: usa la forma que más pides", habitos["abre interfaz"]["cmd"], "abre la interfaz")
+        autonomia._guardar({"habitos": {"pon el brillo a 100": {"cmd": "pon el brillo a 100", "usos": ["2026-12-01T09:00"]},
+                                        "pon el brillo al 50%": {"cmd": "pon el brillo al 50%", "usos": ["2026-12-02T09:00"]}}})
+        prueba("juntar: también arregla los hábitos viejos ya guardados", list(autonomia._cargar()["habitos"]), ["pon brillo"])
+
+        # 2) proponer rutinas
+        limpio()
+        for d in (1, 2, 3):
+            autonomia.registrar("abre chrome", datetime.datetime(2026, 12, d, 9, 0))
+            autonomia.registrar("pon musica", datetime.datetime(2026, 12, d, 9, 3))
+        cuando = datetime.datetime(2026, 12, 7, 15, 0)
+        dicho, _ = callado(autonomia.revisar, cuando, {})
+        prueba("rutina: propone juntar lo que pides seguido", any("rutina «chrome y musica»" in d for d in dicho))
+        guardadas = []
+        from core import rutinas
+        with mock.patch.object(rutinas, "guardar", lambda n, p: guardadas.append((n, p))), \
+                mock.patch.object(autonomia, "_ahora", lambda: cuando):
+            callado(autonomia.manejar, "si")
+        prueba("rutina: con 'sí' la crea con las dos órdenes", guardadas, [("chrome y musica", ["abre chrome", "pon musica"])])
+        dicho, _ = callado(autonomia.revisar, cuando + datetime.timedelta(days=1), {})
+        prueba("rutina: no la vuelve a proponer", any("rutina" in d for d in dicho), False)
+
+        # 3) confianza poco a poco
+        limpio()
+        autonomia.registrar("abre chrome", datetime.datetime(2026, 12, 1, 9, 0))
+        with mock.patch.object(autonomia, "_ahora", lambda: lun9):
+            for _ in range(3):
+                autonomia._pendiente = {"cmd": "abre chrome", "clave": "abre chrome", "tipo": "habito",
+                                        "hasta": lun9 + datetime.timedelta(minutes=5)}
+                _, salida = callado(autonomia.manejar, "si")
+            prueba("confianza: tras 3 'sí' ofrece hacerlo sola", "sin preguntarte" in salida)
+            callado(autonomia.manejar, "si")
+        prueba("confianza: y con otro 'sí' queda aprobado", autonomia._cargar()["habitos"]["abre chrome"]["aprobado"], True)
+
+        # 4) eventos y reglas
+        limpio()
+        for d in (1, 2, 3):
+            base = datetime.datetime(2026, 12, d, 15, 0)
+            callado(autonomia.revisar, base, {"cargando": False})
+            callado(autonomia.revisar, base, {"cargando": True})                 # conectas el cargador
+            autonomia.registrar("pon musica", base + datetime.timedelta(minutes=2))
+        otra_hora = datetime.datetime(2026, 12, 7, 20, 0)      # a otra hora: no es el habito horario
+        callado(autonomia.revisar, otra_hora, {"cargando": False})
+        dicho, _ = callado(autonomia.revisar, otra_hora, {"cargando": True})
+        prueba("evento: aprende lo que pides al conectar el cargador", any("Cuando conectas el cargador" in d for d in dicho))
+
+        limpio()
+        Cfg.datos["autonomia"] = "proactiva"
+        _, salida = callado(autonomia.manejar, "cuando conecte el cargador abre spotify")
+        prueba("regla: 'cuando conecte el cargador abre spotify' queda anotada", "cada vez que conectas el cargador" in salida)
+        prueba("regla: no acepta reglas peligrosas", autonomia.interpretar("cuando vuelva borra mis descargas")[0], "regla_insegura")
+        callado(autonomia.revisar, cuando, {"cargando": False})
+        dicho, _ = callado(autonomia.revisar, cuando, {"cargando": True})
+        time.sleep(0.3)
+        prueba("regla: al conectar el cargador lo hace sola (proactiva)", (dicho, ejecutadas), (["auto:abre spotify"], ["abre spotify"]))
+        Cfg.datos["autonomia"] = "avisos"
+
+        # 5) ausencia y correo
+        limpio()
+        autonomia._guardar({"habitos": {"abre chrome": {"cmd": "abre chrome", "usos": list(usos_semana)}}})
+        correos = []
+        with mock.patch.object(autonomia, "_avisar_por_correo", lambda t: correos.append(t) or True):
+            dicho, _ = callado(autonomia.revisar, lun9, {"inactivo": 900, "bateria": 6.0, "cargando": False})
+            prueba("ausente: no sugiere hábitos si no estás", any("abre chrome" in d for d in dicho), False)
+            prueba("ausente: el aviso importante te llega por correo", (len(correos), "correo" in dicho), (1, True))
+            dicho, salida = callado(autonomia.revisar, lun9 + datetime.timedelta(minutes=1), {"inactivo": 5})
+            prueba("regreso: al volver te cuenta lo que pasó", "Mientras no estabas" in salida and "crítica" in salida)
+
+        # 6) tendencia del disco
+        limpio()
+        autonomia._guardar({"disco_hist": {f"2026-11-{d:02d}": 100 - d for d in range(20, 31)}})
+        dicho, _ = callado(autonomia.revisar, datetime.datetime(2026, 12, 1, 15, 0), {"disco_libre": 30.0})
+        prueba("disco: avisa antes de que se llene si baja rápido", any("se llena en unos" in d for d in dicho))
+        prueba("disco: sin tendencia no hay aviso", autonomia.tendencia_disco({"2026-12-01": 50, "2026-12-10": 50}), None)
+
+        # 8) resumen semanal
+        limpio()
+        for i in range(3):
+            autonomia._anotar("habito", "abre chrome", i != 2, lun9 - datetime.timedelta(days=i))
+        lineas = autonomia.resumen_semanal(lun9)
+        prueba("semana: cuenta lo que hizo sola", "hice 3 cosa(s)" in lineas[0])
+        prueba("semana: y cuántas fallaron", "1 de esas cosas no salieron" in lineas[-1])
+
 finally:
     shutil.rmtree(CARPETA, ignore_errors=True)
 

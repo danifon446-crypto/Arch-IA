@@ -287,6 +287,9 @@ class Mundo:
         e(mock.patch.object(adn, "_en_segundo_plano", lambda f, *a: f(*a)))
         e(mock.patch.object(aprendizaje, "aprender", lambda p, a, c, fuente="ollama": self.aprendido.append((p, a, c, fuente))))
         e(mock.patch.object(respuestas, "guardar_respuesta", lambda p, r: self.guardado.append((p, r))))
+        # el control de calidad mira conocimiento.json de verdad: aquí se aísla (se prueba en prueba_calidad_ejemplos.py)
+        from core.IA import calidad_ejemplos
+        e(mock.patch.object(calidad_ejemplos, "filtrar", lambda formas, intencion, **k: (list(formas), [])))
         return self
 
     def __exit__(self, *a):

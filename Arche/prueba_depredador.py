@@ -58,6 +58,8 @@ DESCRIPCION = "Convierte temperaturas entre celsius y fahrenheit"
 
 def ejecutar(texto):
     import re
+    if not any(p in texto.lower() for p in PALABRAS):
+        return None
     m = re.search(r"(-?\\d+(?:\\.\\d+)?)", texto)
     if not m:
         return "Dime un número"
@@ -67,7 +69,8 @@ def ejecutar(texto):
 def probar():
     assert ejecutar("100 celsius") == "212.0 F"
     assert ejecutar("0 celsius") == "32.0 F"
-    assert ejecutar("hola") == "Dime un número"
+    assert ejecutar("temperatura de hola") == "Dime un número"
+    assert ejecutar("hola") is None
 '''
 
 MIT = ("MIT License\n\nCopyright (c) 2024 Alguien\n\nPermission is hereby granted, free of charge, to any person "
@@ -546,6 +549,8 @@ DESCRIPCION = "Convierte pdf a word y word a pdf"
 
 def ejecutar(texto):
     import os
+    if not any(p in texto.lower() for p in PALABRAS):
+        return None
     destino = os.path.join(_salida_arche(), "salida.txt")
     with open(destino, "wb") as f:
         f.write(texto.encode("utf-8"))
@@ -553,10 +558,10 @@ def ejecutar(texto):
 
 def probar():
     import os, tempfile
-    ruta = ejecutar("hola")
+    ruta = ejecutar("hola pdf")
     assert ruta.endswith("salida.txt")
     assert os.path.exists(ruta)
-    assert open(ruta, "rb").read() == b"hola"
+    assert open(ruta, "rb").read() == b"hola pdf"
     with tempfile.TemporaryDirectory() as t:
         with open(os.path.join(t, "a.txt"), "wb") as f:
             f.write(b"x")
@@ -627,7 +632,7 @@ def la_guardia_deja_escribir_solo_en_convertidos_y_en_ejecucion_real():
         guion = os.path.join(d, "corre.py")
         with open(guion, "w", encoding="utf-8") as f:
             f.write(f"import sys, os\nsys.path.insert(0, {hab!r})\nimport x\n"
-                    "print('A', x.ejecutar('hola'))\n"
+                    "print('A', x.ejecutar('hola pdf'))\n"
                     f"for nombre, orden in (('fuera', 'fuera ' + {fuera!r}), ('borrar', 'borrar ' + {ajeno!r}), ('lanzar', 'lanzar')):\n"
                     "    try:\n        x.ejecutar(orden); print(nombre, 'PASO')\n"
                     "    except PermissionError:\n        print(nombre, 'bloqueado')\n"
@@ -1289,6 +1294,18 @@ def arche_revisa_el_uso_de_toda_habilidad_nueva_sea_cual_sea_el_tema():
     # 3. responde JSON en vez de frases (solo se ve cuando trabaja con archivos de verdad)
     json_ = base.format(palabras='["duplicados"]', cuerpo=mira + "    return '[[\"a.txt\", \"b.txt\"]]'")
     assert "JSON" in depredador._problema_de_uso(json_, tema)
+    # el plural o la terminación no impiden que Arché la encuentre
+    assert evo._raices_de("convertir temperaturas") & evo._raices_de("temperatura")
+    assert evo._raices_de("reduce las fotos") & evo._raices_de("foto")
+    # _dato_de saca solo el dato, tal cual lo escribió la persona
+    assert _ayudas()["_dato_de"]("genera un código qr de https://www.google.com/search?q=Arché.") == \
+        "https://www.google.com/search?q=Arché"
+    assert _ayudas()["_dato_de"]("hazme un qr con el texto Hola Daniel") == "Hola Daniel"
+    assert _ayudas()["_dato_de"]('crea un qr que diga "Feliz Cumpleaños"') == "Feliz Cumpleaños"
+    assert _ayudas()["_dato_de"]("genera un qr") is None
+    assert _ayudas()["_dato_de"]("genera un qr con el texto: Hola Daniel") == "Hola Daniel"
+    assert _ayudas()["_dato_de"]("convierte este texto a voz") != "a voz"        # «texto» suelto no es el dato
+    assert _ayudas()["_dato_de"]("pon una alarma a las 10:30") != "30"           # una hora no es «: dato»
     # y Arché ya encuentra habilidades por palabras cortas o frases en PALABRAS
     assert {"qr", "codigo"} <= evo._claves_de("código qr")
     assert "qr" in evo._claves_de("genera un qr de https://x.com") and "mi" not in evo._claves_de("mi qr")

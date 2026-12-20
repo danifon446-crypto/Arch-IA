@@ -30,6 +30,17 @@ Control (refuerzos):
   * si un habito automatico falla 2 veces seguidas, deja de hacerlo solo y lo dice.
   * nunca pisa una pregunta abierta con otra.
 
+Aprende mas (sin hacer nada que no sea seguro):
+  * junta variantes de la misma orden («abre la interfaz» = «abre interfaz»; el numero del brillo no cuenta).
+  * si casi siempre pides B justo despues de A, te ofrece crear una rutina con las dos.
+  * tras 3 «sí» a la misma sugerencia, te ofrece hacerlo sola («confianza poco a poco»).
+  * eventos: al conectar el cargador, al volver al PC o al arrancar Arché. Aprende lo que sueles pedir
+    justo despues, y tambien acepta reglas tuyas: «cuando conecte el cargador pon musica».
+  * si no estas (10 min sin tocar teclado ni raton) no hace ni pregunta nada; al volver te cuenta lo que
+    paso, y los avisos importantes te llegan por correo si lo configuraste (core/correo.py).
+  * avisa ANTES de que el disco se llene si viene bajando rapido.
+  * una vez por semana, en el resumen del dia, cuenta lo que hizo sola («resumen de la semana»).
+
 Seguridad:
   * Solo se aprenden y se automatizan ordenes de una lista corta y segura (abrir,
     poner musica, volumen, brillo, rutinas). Nada que apague, cierre, borre,
@@ -177,7 +188,9 @@ _SINONIMOS = {"abrir": "abre", "ponme": "pon", "pone": "pon"}
 def _clave_habito(cmd):
     """Clave que junta variantes de la misma orden: «abre la interfaz» = «abre interfaz»,
     «pon el brillo a 100» = «pon el brillo al 50%» (el numero no cuenta, se usa la variante mas pedida)."""
-    t = re.sub(r"\d+\s*%?", " ", _sin_tildes(cmd))
+    t = _sin_tildes(cmd)
+    if re.search(r"\b(?:brillo|volumen)\b", t):
+        t = re.sub(r"\d+\s*%?", " ", t)   # solo ahi el numero es un nivel; en una alarma la hora SI importa
     return " ".join(_SINONIMOS.get(p, p) for p in t.split() if p not in _RELLENO)
 
 
@@ -986,6 +999,13 @@ def _describir_estado():
          "Cambia el nivel con 'nivel de autonomia avisos|proactiva|apagada'.")
     datos = _cargar()
     ahora = _ahora()
+    reglas = [(ev, d.get("cmd") or (habitos.get(c) or {}).get("cmd") or c)
+              for ev, rs in (datos.get("disparadores") or {}).items() for c, d in rs.items()
+              if d.get("aprobado") and d.get("rechazos", 0) < RECHAZOS_MAX]
+    if reglas:
+        _msg("Reglas que cumplo sola:")
+        for ev, cmd in reglas:
+            print(f"  • cuando {EVENTOS.get(ev, ev)}: {cmd}")
     hasta = _fecha(datos.get("no_molestar_hasta"))
     if hasta and ahora < hasta:
         _msg(f"Ahora mismo estoy en «no molestar» hasta las {hasta.strftime('%H:%M')} ('ya puedes avisarme' lo quita).")

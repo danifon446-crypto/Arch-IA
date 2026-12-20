@@ -38,6 +38,16 @@ CATEGORIAS = {
     "programas": [
         ("abre <programa o sitio>", "Abre un programa o página web conocida (o aprende a abrirla)."),
     ],
+    "análisis": [
+        ("analiza <enlace o ruta>", "Analiza un video (YouTube, TikTok...), una página, un PDF o un archivo de tu PC: "
+                                    "idea central, ideas clave con el minuto, citas, ojo crítico y más."),
+        ("resume <enlace o ruta>", "Lo mismo, en versión corta."),
+        ("analiza el último video / lo que copié", "Sin escribir la ruta: el más reciente o lo del portapapeles."),
+        ("pregúntale al video <pregunta>", "Preguntas sobre lo último que analizó."),
+        ("hazme un quiz / ideas para shorts / explícamelo fácil", "Más jugo de lo último analizado."),
+        ("abre el informe", "El informe bonito en el navegador (con enlaces a cada minuto)."),
+        ("ayuda del análisis", "Todo lo que se puede hacer con el análisis."),
+    ],
     "memoria": [
         ("recuerda que <algo>", "Guarda algo para que Arché lo recuerde."),
         ("qué recuerdas", "Muestra lo que Arché tiene guardado en memoria."),

@@ -46,6 +46,33 @@ def registrar_canal(nombre, enviar):
     _enviadores[nombre] = enviar
 
 
+def canal_actual():
+    """Por qué canal llegó la orden que Arché está procesando ahora ("consola", "whatsapp", "correo"...).
+    whatsapp.py y mapa_mental.py ya la usaban, pero no existía (fallaba con AttributeError)."""
+    return _estado["canal"]
+
+
+def preguntar_en_pc(pregunta):
+    """input() que SOLO acepta lo escrito en el PC. input() recibe el siguiente mensaje que llegue venga de
+    donde venga: si Arché pregunta «¿Lo envío? [s/n]» o pide una contraseña y justo entra un WhatsApp o un
+    correo, ese mensaje se tomaría como la respuesta. Aquí se le contesta a ese canal que espere y se vuelve
+    a preguntar en el PC."""
+    while True:
+        respuesta = input(pregunta)
+        if _estado["canal"] == "consola":
+            return respuesta
+        with _candado:
+            canal, destino = _estado["canal"], _estado["destino"]
+            _estado["canal"], _estado["destino"], _estado["buffer"] = "consola", None, []
+        enviar = _enviadores.get(canal)
+        if enviar:
+            try:
+                enviar(destino, "Ahora mismo estoy esperando una respuesta en el PC. Mándame eso otra vez en un momento.")
+            except Exception:
+                pass
+        print(f"Arché: (llegó un mensaje por {canal} mientras esperaba tu respuesta: no lo tomé como respuesta)")
+
+
 def poner(canal, destino, texto):
     """Un canal avisa que llegó un mensaje: Arché lo procesa como si lo hubieran escrito."""
     if _estado["via_entrada"]:

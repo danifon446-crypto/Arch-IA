@@ -38,6 +38,8 @@ DEPENDENCIAS = {
     "rich": "rich",                                   # paneles y colores de la consola (core/interfaz)
     "manifold3d": "manifold3d",                       # sólidos cerrados para las piezas 3D (core/tres_d)
     "pypdf": "pypdf",                                 # leer PDFs para ordenarlos (core/organizador.py)
+    "yt_dlp": "yt-dlp",                               # bajar el audio de videos con enlace (core/analisis)
+    "youtube_transcript_api": "youtube-transcript-api",  # subtítulos de YouTube (core/analisis)
 }
 
 

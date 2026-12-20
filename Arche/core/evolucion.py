@@ -1183,10 +1183,8 @@ def _adoptar_modelo_nuevo():
     try:
         from core.IA import modelo_nuevo, formato_lora
         modelo_nuevo.revisar_candidato(avisar=lambda *_: None)
-        candidato = (modelo_nuevo.estado_nube() or {}).get("candidato") or {}
-        version = candidato.get("version")
-        resultado = modelo_nuevo._estado()["examinados"].get(str(version)) if version else None
-        if not resultado or not resultado.get("gana"):
+        version = modelo_nuevo.mejor_disponible()    # el candidato si ganó, o una version anterior que ganó
+        if not version:
             return []
         if int(formato_lora.modelo_activo().get("version") or 0) >= int(version):
             return []
@@ -1306,11 +1304,23 @@ def fabricar_habilidades():
     return hechos
 
 
+def _raiz(p):
+    """Raíz de una palabra para comparar sin que importen plural ni terminación: «temperaturas» y «temperatura»,
+    «fotos» y «foto», «pdfs» y «pdf», «archivos» y «archivo» dan lo mismo."""
+    if len(p) > 3 and p.endswith("s"):
+        p = p[:-1]
+    return p[:6] if len(p) > 6 else p
+
+
+def _raices_de(texto):
+    return {_raiz(p) for p in _claves_de(texto)}
+
+
 def _habilidades_candidatas(texto, hab):
     """[(nombre, info)] de las habilidades que comparten palabras con la orden, las que más palabras comparten primero
     (a igualdad, en el orden en que se aprendieron). Antes se probaba la primera que compartiera UNA palabra, y una
     habilidad de «pdf a word» se interponía ante «extrae el texto del pdf»."""
-    palabras = _claves_de(texto)
+    palabras = _raices_de(texto)
     puntuadas = []
     for orden, (nombre, info) in enumerate(hab.items()):
         ruta = os.path.join(CARPETA_HABILIDADES, nombre + ".py")
@@ -1323,7 +1333,7 @@ def _habilidades_candidatas(texto, hab):
                            and any(getattr(t, "id", "") == "PALABRAS" for t in n.targets)), [])
         except Exception:
             continue
-        comunes = len(palabras & set().union(set(), *(_claves_de(str(c)) for c in claves)))
+        comunes = len(palabras & set().union(set(), *(_raices_de(str(c)) for c in claves)))
         if comunes:
             puntuadas.append((-comunes, orden, nombre, info))
     puntuadas.sort(key=lambda x: x[:2])

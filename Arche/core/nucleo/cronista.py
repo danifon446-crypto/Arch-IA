@@ -6,8 +6,9 @@ Ubicacion: Arche/core/nucleo/cronista.py
 EL CRONISTA: te pone al día y te cuenta fracasos para aprender de ellos.
 
   * RESUMEN DE LA MAÑANA (sale solo, en el momento justo según tu ritmo — ver ritmo.py):
-      - noticias generales de Colombia y del mundo (3)
+      - noticias de Colombia (3) y del mundo (3)
       - noticias de tecnología, IA, robótica, espacio y ciberseguridad (5)
+      - economía y BOLSA: S&P 500, Nasdaq, COLCAP, dólar, bitcoin... (mercados.py) + 3 titulares
       - el FRACASO DEL DÍA: uno famoso de la tecnología, la ingeniería o la historia,
         con qué pasó, por qué falló y la lección
       - un fracaso reciente de las noticias, si hay
@@ -18,7 +19,9 @@ EL CRONISTA: te pone al día y te cuenta fracasos para aprender de ellos.
         "Daniel, esto se parece a lo que le pasó a ___".
 
 Comandos:
-  ponme al dia / resumen de la mañana          fracaso del dia / otro fracaso
+  ponme al dia / noticias del dia / noticias de hoy / resumen de la mañana
+  como va la bolsa / mi bolsa / agrega TSLA a mi bolsa / quita TSLA de mi bolsa
+  fracaso del dia / otro fracaso
   cuentame un fracaso de <tema>                cuentame mas de la 2
   resumen de hoy / resumen de la noche         lecciones / lecciones de <tema>
   se parece a algun fracaso: <idea>            mis noticias (temas) / agrega X a mis noticias
@@ -30,13 +33,17 @@ Comandos:
 import random
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
-from core.nucleo import comun, ritmo
+from core.nucleo import comun, ritmo, mercados
 from core.nucleo.fracasos_semilla import FRACASOS
 
 ARCH = comun.ruta("cronista.json")
 
-TEMAS_DEFECTO = ["tecnología", "inteligencia artificial", "robótica", "espacio NASA SpaceX", "ciberseguridad"]
+TEMAS_DEFECTO = ["inteligencia artificial", "tecnología", "robótica", "espacio NASA SpaceX", "ciberseguridad"]
+CONSULTAS_COLOMBIA = "Colombia"
+CONSULTA_MUNDO = "mundo internacional hoy"
+CONSULTAS_ECONOMIA = ["Wall Street bolsa S&P 500", "dólar Colombia economía", "Bolsa de Valores de Colombia"]
 CONSULTAS_FRACASO_RECIENTE = ["falla tecnológica", "lanzamiento fallido cohete", "retiran producto defecto",
                               "ciberataque", "proyecto cancelado tecnología"]
 
@@ -78,17 +85,38 @@ def _sin_repetidos(items):
     return salida
 
 
+def _parecido_a_alguno(item, otros):
+    return any(comun.parecido(item["titulo"], o["titulo"]) > 0.5 for o in otros)
+
+
 def traer_noticias():
-    """{"generales": [...], "tecnologia": [...]} con {titulo, fuente, url}. Listas vacías si no hay internet."""
+    """{"colombia", "generales", "tecnologia", "economia": [...], "mercados": [...]}.
+    Cada noticia es {titulo, fuente, url}; listas vacías si no hay internet. Todo se pide a la vez."""
     web = _web()
+    vacio = {"colombia": [], "generales": [], "tecnologia": [], "economia": [], "mercados": []}
     if not web.hay_internet():
-        return {"generales": [], "tecnologia": []}
-    generales = _sin_repetidos(web.noticias(None, n=6))[:3]
-    tecno = []
-    for tema in _estado()["temas"]:
-        tecno += web.noticias(tema, n=3)
-    tecno = [t for t in _sin_repetidos(tecno) if all(comun.parecido(t["titulo"], g["titulo"]) <= 0.5 for g in generales)]
-    return {"generales": generales, "tecnologia": tecno[:5]}
+        return vacio
+    temas = _estado()["temas"]
+    pedidos = ([("generales", CONSULTA_MUNDO, 8), ("colombia", None, 6), ("colombia", CONSULTAS_COLOMBIA, 4)] +
+               [("tecnologia", t, 3) for t in temas] + [("economia", q, 3) for q in CONSULTAS_ECONOMIA])
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        futuro_mercados = ex.submit(mercados.traer)
+        resultados = list(ex.map(lambda p: (p[0], web.noticias(p[1], n=p[2])), pedidos))
+        try:
+            cotizaciones = futuro_mercados.result()
+        except Exception:
+            cotizaciones = []
+    crudo = {k: [] for k in vacio}
+    for seccion, items in resultados:
+        crudo[seccion] += items or []
+    # cada titular sale en UNA sola sección (Colombia primero, luego el mundo, la tecnología y la economía)
+    ya = []
+    salida = dict(vacio, mercados=cotizaciones)
+    for seccion, cupo in (("colombia", 3), ("generales", 3), ("tecnologia", 5), ("economia", 3)):
+        elegidos = [it for it in _sin_repetidos(crudo[seccion]) if not _parecido_a_alguno(it, ya)][:cupo]
+        salida[seccion] = elegidos
+        ya += elegidos
+    return salida
 
 
 def _resumir_noticias(seccion, items):
@@ -229,23 +257,44 @@ def advertir(texto, minimo=0.12):
 # Resúmenes
 # ------------------------------------------------------------------
 
+def _secciones_de_noticias(noticias, items):
+    """Añade a 'items' (para «cuéntame más de la N») y devuelve las líneas de texto."""
+    partes = []
+    for clave, titulo, para_modelo in (("colombia", "🇨🇴 COLOMBIA", "Colombia"),
+                                       ("generales", "🌎 MUNDO", "generales del mundo"),
+                                       ("tecnologia", "🤖 TECNOLOGÍA E IA", "tecnología e inteligencia artificial"),
+                                       ("economia", "📈 ECONOMÍA Y BOLSA", "economía y bolsa")):
+        lista = noticias.get(clave) or []
+        cotizaciones = noticias.get("mercados") if clave == "economia" else None
+        if not lista and not cotizaciones:
+            continue
+        partes.append("\n" + titulo)
+        if cotizaciones:
+            partes.append(mercados.resumen(cotizaciones))
+        for it, linea in zip(lista, _resumir_noticias(para_modelo, lista)):
+            items.append(it)
+            partes.append(f"  {len(items)}. {linea}")
+    return partes
+
+
+def resumen_noticias():
+    """Solo las noticias y la bolsa (sin fracasos): para «noticias del día»."""
+    n = comun.nombre_usuario()
+    items = []
+    partes = [f"{n}, estas son las noticias de hoy:"] + _secciones_de_noticias(traer_noticias(), items)
+    _ultimas["items"] = items
+    if len(partes) == 1:
+        return "No pude traer noticias: no hay internet (o los servicios no respondieron)."
+    if items:
+        partes.append("\nDi «cuéntame más de la N» para ampliar una noticia.")
+    return "\n".join(partes)
+
+
 def resumen_matutino():
     n = comun.nombre_usuario()
     partes = [f"Buenos días, {n}. Esto es lo que tienes que saber hoy:"]
-    noticias = traer_noticias()
     items = []
-    if noticias["generales"]:
-        lineas = _resumir_noticias("generales", noticias["generales"])
-        partes.append("\n📰 NOTICIAS GENERALES")
-        for it, linea in zip(noticias["generales"], lineas):
-            items.append(it)
-            partes.append(f"  {len(items)}. {linea}")
-    if noticias["tecnologia"]:
-        lineas = _resumir_noticias("tecnología", noticias["tecnologia"])
-        partes.append("\n🔧 TECNOLOGÍA")
-        for it, linea in zip(noticias["tecnologia"], lineas):
-            items.append(it)
-            partes.append(f"  {len(items)}. {linea}")
+    partes += _secciones_de_noticias(traer_noticias(), items)
     if not items:
         partes.append("\n(No pude traer noticias: no hay internet.)")
     _ultimas["items"] = items
@@ -359,11 +408,70 @@ def revisar():
 
 
 # ------------------------------------------------------------------
+# Rutina: si me pides las noticias a mano casi a la misma hora, lo aprendo
+# ------------------------------------------------------------------
+
+DIAS_PARA_RUTINA = 3          # días distintos (en las últimas 2 semanas) pidiéndolas a una hora parecida
+MARGEN_MINUTOS = 45
+
+
+def _minutos(momento):
+    return momento.hour * 60 + momento.minute
+
+
+def _pedido_a_mano(momento=None):
+    """Anota que pediste las noticias. Si ya es una costumbre, las agenda solas a esa hora.
+    Además cuenta como el resumen de la mañana de hoy, para no repetírtelo."""
+    momento = momento or comun.ahora()
+    ritmo.marcar_entregado("matutino", momento)
+    with _lock:
+        e = _estado()
+        hoy = momento.strftime("%Y-%m-%d")
+        pedidos = [p for p in e.get("pedidos_noticias", []) if p.get("dia") != hoy]
+        pedidos.append({"dia": hoy, "min": _minutos(momento)})
+        limite = (momento.date().toordinal() - 14)
+        pedidos = [p for p in pedidos if _ordinal(p["dia"]) >= limite][-20:]
+        e["pedidos_noticias"] = pedidos
+        cercanos = [p["min"] for p in pedidos if abs(p["min"] - _minutos(momento)) <= MARGEN_MINUTOS]
+        nueva = None
+        if (len(cercanos) >= DIAS_PARA_RUTINA and not ritmo._estado()["hora_fija"].get("matutino")
+                and not e.get("rutina_noticias_rechazada")):
+            mediana = sorted(cercanos)[len(cercanos) // 2]
+            mediana -= mediana % 5
+            nueva = f"{mediana // 60:02d}:{mediana % 60:02d}"
+        _guardar(e)
+    if nueva:
+        ritmo.fijar_hora("matutino", nueva)
+        comun.msg(f"Noté que casi siempre me pides las noticias hacia las {nueva}. Desde mañana te las doy sola "
+                  "a esa hora (o apenas llegues al PC después). Si no quieres, di «noticias a tu ritmo».")
+    return nueva
+
+
+def _ordinal(dia):
+    try:
+        from datetime import date
+        return date.fromisoformat(dia).toordinal()
+    except (TypeError, ValueError):
+        return 0
+
+
+# ------------------------------------------------------------------
 # Comandos
 # ------------------------------------------------------------------
 
 _R_PONME = re.compile(r"^(?:ponme al dia|ponme al tanto|resumen de (?:la )?manana|resumen matutino|"
                       r"que paso hoy en el mundo|noticias resumidas|mi resumen de noticias)$")
+_R_NOTICIAS_DIA = re.compile(r"^(?:arche\s+)?(?:(?:dame|dime|cuentame|quiero|trae(?:me)?|lee(?:me)?)\s+)?"
+                             r"(?:las\s+|mis\s+)?(?:noticias|novedades)\s+(?:del\s+dia|de\s+hoy|de\s+la\s+manana)$|"
+                             r"^(?:que\s+)?(?:hay|paso)\s+de\s+nuevo\s+hoy$|^(?:el\s+)?resumen\s+de\s+noticias$|"
+                             r"^(?:que\s+)?(?:noticias|novedades)\s+hay\s+hoy$")
+_R_BOLSA = re.compile(r"^(?:como\s+(?:va|esta|cerro|amanecio)\s+(?:la\s+bolsa|el\s+mercado|wall\s+street)(?:\s+hoy)?|"
+                      r"(?:la\s+)?bolsa(?:\s+de)?\s+hoy|(?:los\s+)?mercados(?:\s+hoy)?|(?:dame\s+)?(?:el\s+)?resumen\s+de\s+(?:la\s+)?bolsa|"
+                      r"como\s+(?:va|esta)\s+el\s+(?:s&p\s*500|sp\s*500|nasdaq|dolar)(?:\s+hoy)?|"
+                      r"(?:a\s+)?(?:como|cuanto)\s+esta\s+el\s+dolar(?:\s+hoy)?)$")
+_R_MI_BOLSA = re.compile(r"^(?:mi bolsa|que acciones sigues|que sigues en la bolsa|mis acciones)$")
+_R_BOLSA_AGREGA = re.compile(r"^(?:agrega|anade|sigue|pon)\s+(?:la\s+accion\s+(?:de\s+)?)?(.+?)\s+(?:a|en)\s+(?:mi|la)\s+bolsa$")
+_R_BOLSA_QUITA = re.compile(r"^(?:quita|saca|elimina|deja\s+de\s+seguir)\s+(.+?)\s+de\s+(?:mi|la)\s+bolsa$")
 _R_FRACASO = re.compile(r"^(?:fracaso del dia|otro fracaso|cuentame (?:un|otro) fracaso|un fracaso|"
                         r"dame un fracaso|historia de un fracaso)$")
 _R_FRACASO_TEMA = re.compile(r"^(?:cuentame|dame|hay)\s+(?:un|algun)\s+fracaso\s+(?:de|sobre|con)\s+(.+)$")
@@ -395,8 +503,32 @@ def manejar(comando):
     c = comun.norm(texto)
 
     if _R_PONME.match(c):
+        _pedido_a_mano()
         comun.msg("Dame un momento, reviso las noticias y te elijo un fracaso...")
         comun.en_hilo(lambda: comun.msg(resumen_matutino()), nombre="arche-cronista")
+        return True
+    if _R_NOTICIAS_DIA.match(c):
+        _pedido_a_mano()
+        comun.msg("Dame un momento, reviso las noticias y la bolsa...")
+        comun.en_hilo(lambda: comun.msg(resumen_noticias()), nombre="arche-cronista")
+        return True
+    if _R_BOLSA.match(c):
+        def _bolsa():
+            texto = mercados.resumen()
+            comun.msg(("Así va la bolsa (cifras de Yahoo Finance, pueden tener unos minutos de retraso):\n" + texto)
+                      if texto else "No pude traer los datos de la bolsa (sin internet o el servicio no respondió).")
+        comun.en_hilo(_bolsa, nombre="arche-cronista")
+        return True
+    if _R_MI_BOLSA.match(c):
+        comun.msg(mercados.describir() + " Di «agrega TSLA a mi bolsa» o «quita bitcoin de mi bolsa».")
+        return True
+    m = _R_BOLSA_AGREGA.match(c)
+    if m:
+        comun.msg(mercados.agregar(m.group(1))[1])
+        return True
+    m = _R_BOLSA_QUITA.match(c)
+    if m:
+        comun.msg(mercados.quitar(m.group(1))[1])
         return True
     if _R_FRACASO.match(c):
         f = elegir_fracaso()
@@ -479,6 +611,7 @@ def manejar(comando):
             comun.msg("Esa hora no me cuadra. Prueba «dame las noticias a las 6:30».")
             return True
         ritmo.fijar_hora("matutino", hhmm)
+        e = _estado(); e["rutina_noticias_rechazada"] = False; _guardar(e)
         comun.msg(f"Listo: tu resumen de la mañana sale a las {hhmm} (o apenas llegues al PC después de esa hora).")
         return True
     m = _R_HORA_NOCHE.match(c)
@@ -490,6 +623,7 @@ def manejar(comando):
     if c in ("noticias a tu ritmo", "aprende cuando darme las noticias", "quita la hora fija"):
         ritmo.fijar_hora("matutino", None)
         ritmo.fijar_hora("nocturno", None)
+        e = _estado(); e["rutina_noticias_rechazada"] = True; e["pedidos_noticias"] = []; _guardar(e)
         comun.msg("Listo: vuelvo a darte los resúmenes según tu ritmo.")
         return True
     if c in ("resumenes apagados", "no me des resumenes", "apaga los resumenes"):

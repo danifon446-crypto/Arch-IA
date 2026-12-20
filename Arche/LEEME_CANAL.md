@@ -113,3 +113,42 @@ Mi entorno no tiene acceso a Groq, a la búsqueda web ni a la voz online. Probé
 - **Voz continua**: las frases se dicen en tandas de ~22 palabras (la primera del gancho aparte), con pausas mínimas entre frases y secciones (`PAUSA_FRASE`, `PAUSAS`) y ritmo base 9.
 - **Más movimiento**: escenas de 1,5 a 3 s (14–17 por video).
 - **Viñeta** (nuevo tipo de escena): mini historia de 2–3 cuadros con la misma persona («Imagina a Ana…»). El guion exige al menos 3 escenas de situación cotidiana (viñeta, ejemplo o maqueta).
+
+## Estadísticas del canal (Arché analiza tu YouTube y te lo explica)
+Arché lee tu canal (**solo lectura**: nunca publica, edita ni responde nada) y te traduce los números a lenguaje claro: «de cada 100 personas que lo vieron, 4 le dieron me gusta; lo normal en tu canal es 2».
+
+**Configurar (una vez, 5 minutos):**
+1. En console.cloud.google.com crea un proyecto → «APIs y servicios» → activa **YouTube Data API v3** → «Credenciales» → «Crear clave de API».
+2. Guarda la clave en la variable `YOUTUBE_API_KEY` o en `Database/canal/youtube_key.txt` (una sola línea).
+3. En Arché di: `mi canal es https://www.youtube.com/@tucanal` (sirve el enlace, el @usuario o el ID `UC…`).
+
+| Dices | Arché te dice |
+|---|---|
+| `noticias del canal` / `qué hay de nuevo en mi canal` | Qué cambió desde la última revisión: suscriptores, videos nuevos, hitos (1.000 vistas…), un video viejo que «despertó», videos estancados, comentarios y preguntas nuevas |
+| `estadísticas del canal` | Resumen: video típico, el mejor, cada cuánto publicas, suscriptores por día y cuándo llegarías al siguiente hito, esta semana contra la anterior |
+| `ranking del canal` / `mis peores videos` | Videos con su **nota** (veces lo normal en tu canal para un video de esa edad, así un video de ayer no pierde contra uno de hace un mes) |
+| `cómo le fue al video 2` / `cómo le fue al video phishing` / `cómo le fue a mi último video` | La ficha del video explicada número por número, con diagnóstico («llegó a mucha gente pero no enganchó», «gusta pero YouTube lo mostró poco: cambia el título») y cómo lo hizo Arché (categoría, gancho, ángulo) |
+| `qué le gusta a mi público` / `analiza mi canal` | Patrones: categoría, tipo de gancho, ángulo, quiz, título con pregunta o número, duración, día y hora de publicación. Cada uno con lo seguro que es (corazonada, pista, bastante claro) |
+| `quién me ve` | De dónde llega la gente, países, edades, sexo, celular o PC, suscritos o nuevos (necesita Analytics) |
+| `qué dice la gente de mis videos` | Ánimo, preguntas sin responder, pedidos de temas, comentarios con más me gusta y resumen con Groq |
+| `ideas ganadoras` / `qué video hago` | 5 temas parecidos a tus éxitos, con por qué, título y gancho. Entran a `temas para el canal` como «lo que funciona» |
+| `informe del canal` | Todo junto en `Database/canal/estadisticas/informes/informe_FECHA.md` |
+| `vigila el canal` / `deja de vigilar el canal` | Revisa cada 6 horas y te avisa **solo** si pasa algo importante. Se acuerda al reabrir Arché |
+| `qué significa CTR` (retención, impresiones, engagement…) | Glosario en palabras simples |
+
+Por terminal: `python canal.py estadisticas noticias` (o resumen, ranking, peores, funciono, publico, gente, ideas, informe, `video 3`).
+
+### Estadísticas completas (opcional): retención, suscriptores por video y tu público
+La clave de API solo ve lo público. Para saber **cuánto de cada video ve la gente**, cuántos suscriptores trajo cada video, compartidos, de dónde llegan, países y edades:
+1. En el mismo proyecto de Google Cloud activa **YouTube Analytics API**.
+2. «Pantalla de consentimiento de OAuth» → tipo Externo → agrégate como usuario de prueba.
+3. «Credenciales» → «Crear ID de cliente OAuth» → tipo **App de escritorio** → descarga el JSON y guárdalo como `Database/canal/youtube_oauth_cliente.json`.
+4. Di `conecta youtube analytics`: se abre el navegador, entras con la cuenta del canal y aceptas (solo lectura). El permiso queda en `Database/canal/youtube_oauth_token.json`: **no lo compartas**. Para quitarlo: `desconecta youtube analytics`.
+
+### Cómo calcula la nota (para que sepas qué creerle)
+- Compara cada video con la **mediana de tu canal**, Shorts con Shorts y largos con largos. Los videos de menos de 36 horas se marcan «muy nuevos» y no se juzgan.
+- Mezcla alcance (50 %), me gusta (15 %) y comentarios (10 %), y si hay Analytics también retención (15 %) y suscriptores (10 %).
+- Las vistas se proyectan según la edad (un Short junta casi todo en sus primeros días). Es una aproximación, no una ley.
+- Los patrones con 2 videos son corazonadas: úsalos para probar, no para decidir solo con eso.
+- Los comentarios son texto de desconocidos: se analizan como datos y no pueden darle órdenes a Arché.
+- Cuota: cada revisión gasta ~15 de las 10.000 unidades diarias gratis. Las revisiones se reutilizan durante 30 minutos.
